@@ -1,3 +1,6 @@
+import { KeyControls, ShapeControls, masked } from './CutPanel'
+import { buffer, cutSource } from './cutout'
+import { applyFX, trimFX } from './fx'
 import React, { useEffect, useRef } from 'react'
 import { clip, media, clamp, Range, Btn, Field } from './shared'
 import { Select, blends, Looks, filter } from './effects'
@@ -46,6 +49,7 @@ export function trimmed(c: any, from: number, to: number) {
   return {
     ...c,
     keys,
+    ...trimFX(c, from, to),
     start: c.start + from,
     offset: c.offset + from * c.speed,
     len: to - from,
@@ -192,7 +196,20 @@ export function Keyframes({ c, edit, time, jump }: any) {
       <Select
         name="Style"
         value={c.transitionType || 'Fade'}
-        options={['Fade', 'Wipe', 'Slide', 'Zoom', 'Iris']}
+        options={[
+          'Fade',
+          'Wipe',
+          'Slide',
+          'Zoom',
+          'Iris',
+          'Spin',
+          'Blinds',
+          'Clock',
+          'Bounce',
+          'Flip',
+          'Rise',
+          'Diagonal',
+        ]}
         onChange={(transitionType: string) =>
           edit({ transitionType, transition: c.transition || 0.4 })
         }
@@ -224,6 +241,13 @@ export function Effects({ c, edit }: any) {
       />
       {c.type === 'text' ? (
         <>
+          <Range
+            name="Typewriter (s)"
+            max={Math.min(10, c.len)}
+            step={0.05}
+            value={c.typing || 0}
+            onChange={(typing: number) => edit({ typing })}
+          />
           <Select
             name="Typeface"
             value={c.font || 'Inter'}
@@ -267,69 +291,18 @@ export function Effects({ c, edit }: any) {
             value={c.hue || 0}
             onChange={(hue: number) => edit({ hue })}
           />
-          <Select
-            name="Mask"
-            value={c.maskShape || 'None'}
-            options={['None', 'Circle', 'Rounded rectangle', 'Diamond']}
-            onChange={(maskShape: string) => edit({ maskShape })}
-          />
+          <ShapeControls c={c} edit={edit} />
           <button
             className={'wide outline ' + (c.keyed ? 'active' : '')}
-            onClick={() => edit({ keyed: !c.keyed })}
+            onClick={() => edit({ keyed: !c.keyed, person: false })}
           >
             Chroma key
           </button>
-          {c.keyed && (
-            <>
-              <Field
-                name="Key color"
-                type="color"
-                value={c.keyColor || '#00ff00'}
-                onChange={(keyColor: string) => edit({ keyColor })}
-              />
-              <Range
-                name="Tolerance"
-                min={0}
-                max={300}
-                value={c.threshold ?? 105}
-                onChange={(threshold: number) => edit({ threshold })}
-              />
-              <Range
-                name="Edge softness"
-                min={1}
-                max={120}
-                value={c.feather || 30}
-                onChange={(feather: number) => edit({ feather })}
-              />
-            </>
-          )}
+          {c.keyed && <KeyControls c={c} edit={edit} />}
         </>
       )}
     </>
   )
-}
-const keyCanvas = document.createElement('canvas')
-function keyed(el: any, c: any, w: number, h: number) {
-  if (!c.keyed) return el
-  const k = Math.min(1, 1920 / Math.max(w, h))
-  keyCanvas.width = Math.max(1, Math.round(w * k))
-  keyCanvas.height = Math.max(1, Math.round(h * k))
-  const b = keyCanvas.getContext('2d', { willReadFrequently: true })!
-  b.drawImage(el, 0, 0, keyCanvas.width, keyCanvas.height)
-  const im = b.getImageData(0, 0, keyCanvas.width, keyCanvas.height),
-    d = im.data,
-    rgb = parseInt((c.keyColor || '#00ff00').slice(1), 16)
-  const r = rgb >> 16,
-    g = (rgb >> 8) & 255,
-    blue = rgb & 255
-  for (let i = 0; i < d.length; i += 4) {
-    const delta = Math.sqrt(
-      (d[i] - r) ** 2 + (d[i + 1] - g) ** 2 + (d[i + 2] - blue) ** 2,
-    )
-    d[i + 3] *= clamp((delta - (c.threshold ?? 105)) / (c.feather || 30), 0, 1)
-  }
-  b.putImageData(im, 0, 0)
-  return keyCanvas
 }
 export function renderClip(
   ctx: CanvasRenderingContext2D,
@@ -359,6 +332,39 @@ export function renderClip(
   ctx.globalAlpha = pose.opacity / 100
   let zoom = pose.zoom / 100
   switch (c.transitionType) {
+    case 'Blinds':
+      ctx.beginPath()
+      for (let j = 0; j < 9; j++) ctx.rect(0, (h * j) / 9, w, (h * phase) / 9)
+      ctx.clip()
+      break
+    case 'Diagonal':
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.lineTo(w * 2 * phase, 0)
+      ctx.lineTo(0, h * 2 * phase)
+      ctx.clip()
+      break
+    case 'Clock':
+      ctx.beginPath()
+      ctx.moveTo(w / 2, h / 2)
+      ctx.arc(
+        w / 2,
+        h / 2,
+        Math.hypot(w, h),
+        -Math.PI / 2,
+        Math.PI * (2 * phase - 0.5),
+      )
+      ctx.clip()
+      break
+    case 'Rise':
+      ctx.translate(0, (1 - phase) ** 2 * h)
+      break
+    case 'Spin':
+      zoom *= phase
+      break
+    case 'Bounce':
+      zoom *= 1 + 2.7 * (phase - 1) ** 3 + 1.7 * (phase - 1) ** 2
+      break
     case 'Slide':
       ctx.translate((1 - phase) * w * (t < c.len / 2 ? -1 : 1), 0)
       break
@@ -379,6 +385,8 @@ export function renderClip(
       ctx.globalAlpha *= phase
   }
   ctx.translate((pose.x * w) / 100, (pose.y * h) / 100)
+  if (c.transitionType === 'Spin') ctx.rotate((1 - phase) * Math.PI)
+  if (c.transitionType === 'Flip') ctx.scale(Math.sin((phase * Math.PI) / 2), 1)
   ctx.rotate((pose.angle * Math.PI) / 180)
   ctx.scale(zoom * (c.fx ? -1 : 1), zoom * (c.fy ? -1 : 1))
   if (c.type === 'text') {
@@ -386,7 +394,17 @@ export function renderClip(
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.font = 'bold ' + size + 'px "' + (c.font || 'Inter') + '",sans-serif'
-    const lines = c.text.split('\n')
+    let text = c.text
+    if (c.typing) {
+      const letters = Array.from(
+        new Intl.Segmenter().segment(text),
+        (v) => v.segment,
+      )
+      text = letters
+        .slice(0, Math.ceil((letters.length * t) / c.typing))
+        .join('')
+    }
+    const lines = text.split('\n')
     for (const [i, line] of lines.entries()) {
       const y = (i - (lines.length - 1) / 2) * size * 1.25
       if (c.label) {
@@ -419,31 +437,50 @@ export function renderClip(
     const iw = el.videoWidth || el.naturalWidth,
       ih = el.videoHeight || el.naturalHeight
     if (iw && ih && (c.type !== 'video' || el.readyState >= 2)) {
-      const k = (c.fit === 'Cover' ? Math.max : Math.min)(w / iw, h / ih)
-      const rw = iw * k,
-        rh = ih * k,
-        r = Math.min(rw, rh, w, h) / 2
-      if (c.maskShape && c.maskShape !== 'None') {
-        ctx.beginPath()
-        if (c.maskShape === 'Circle') ctx.arc(0, 0, r, 0, Math.PI * 2)
-        else if (c.maskShape === 'Diamond') {
-          ctx.moveTo(0, -r)
-          ctx.lineTo(r, 0)
-          ctx.lineTo(0, r)
-          ctx.lineTo(-r, 0)
-          ctx.closePath()
-        } else
-          ctx.roundRect(
-            -Math.min(rw, w) / 2,
-            -Math.min(rh, h) / 2,
-            Math.min(rw, w),
-            Math.min(rh, h),
-            r * 0.2,
-          )
-        ctx.clip()
+      const x = (iw * (c.cropLeft || 0)) / 100,
+        y = (ih * (c.cropTop || 0)) / 100
+      const sw = Math.max(1, iw * (1 - (c.cropRight || 0) / 100) - x),
+        sh = Math.max(1, ih * (1 - (c.cropBottom || 0) / 100) - y)
+      const k = (c.fit === 'Cover' ? Math.max : Math.min)(w / sw, h / sh)
+      const rw = sw * k,
+        rh = sh * k
+      let surface = cutSource(el, c)
+      if (
+        x ||
+        y ||
+        sw !== iw ||
+        sh !== ih ||
+        c.stack?.length ||
+        (c.maskShape && c.maskShape !== 'None')
+      ) {
+        const ratio = Math.min(1, Math.max(w, h) / Math.max(sw, sh))
+        const b = buffer(
+          'layer',
+          Math.max(1, Math.round(sw * ratio)),
+          Math.max(1, Math.round(sh * ratio)),
+        )
+        const scaleX = surface === el ? 1 : surface.width / iw,
+          scaleY = surface === el ? 1 : surface.height / ih
+        b.drawImage(
+          surface,
+          x * scaleX,
+          y * scaleY,
+          sw * scaleX,
+          sh * scaleY,
+          0,
+          0,
+          b.canvas.width,
+          b.canvas.height,
+        )
+        surface = masked(
+          applyFX(b.canvas, c, c.freezeAt == null ? t : 0),
+          c,
+          (w * ratio) / k,
+          (h * ratio) / k,
+        )
       }
       ctx.filter = filter(c)
-      ctx.drawImage(keyed(el, c, iw, ih), -rw / 2, -rh / 2, rw, rh)
+      ctx.drawImage(surface, -rw / 2, -rh / 2, rw, rh)
     }
   }
   ctx.restore()
@@ -488,7 +525,7 @@ export function Strip({ c }: any) {
         if (!done)
           el.currentTime = Math.min(
             el.duration - 0.001,
-            c.offset + (c.len * c.speed * (i + 0.5)) / 8,
+            c.freezeAt ?? c.offset + (c.len * c.speed * (i + 0.5)) / 8,
           )
       }
       el.onloadedmetadata = next
@@ -506,6 +543,6 @@ export function Strip({ c }: any) {
       el.removeAttribute('src')
       if (el instanceof HTMLVideoElement) el.load()
     }
-  }, [c.asset, c.len, c.speed, c.offset])
+  }, [c.asset, c.len, c.speed, c.offset, c.freezeAt])
   return <canvas ref={ref} width="640" height="40" className="film" />
 }

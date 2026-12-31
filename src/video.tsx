@@ -1,3 +1,8 @@
+import { CutPanel } from './CutPanel'
+import { prepareLayers, useBackgrounds, useAI } from './cutout'
+import { Gallery, Stack } from './FXLibrary'
+import { tween } from './motion'
+import { Eye, EyeOff } from 'lucide-react'
 import {
   Keyframes,
   Effects,
@@ -65,6 +70,19 @@ const presets: any = {
   'Square post': [1080, 1080],
   'Facebook video': [1280, 720],
 }
+const overlays = [1, 4, 5, 6, 7]
+const lanes = [0, ...overlays, 2, 3]
+const laneNames = [
+  'Main',
+  'Overlay',
+  'Titles',
+  'Audio',
+  'Overlay 2',
+  'Overlay 3',
+  'Overlay 4',
+  'Overlay 5',
+]
+const visual = (a: any) => ['image', 'video'].includes(a?.type)
 const end = (c: any) => c.start + c.len
 function element(c: any) {
   if (c.type === 'text') return
@@ -110,9 +128,11 @@ function frame(
   ctx.fillStyle = 'black'
   ctx.fillRect(0, 0, w, h)
   for (const c of [...clips].sort(
-    (a, b) => a.track - b.track || a.start - b.start,
+    (a, b) =>
+      lanes.indexOf(a.track) - lanes.indexOf(b.track) || a.start - b.start,
   )) {
-    if (time < c.start || time >= end(c) || c.type === 'audio') continue
+    if (c.hidden || time < c.start || time >= end(c) || c.type === 'audio')
+      continue
     renderClip(ctx, c, els.get(c.id), time - c.start, w, h)
   }
 }
@@ -124,6 +144,7 @@ async function renderMovie(
 ) {
   const { w, h, clips } = v,
     fps = [24, 25, 30, 50, 60].includes(v.fps) ? v.fps : 24
+  await prepareLayers(clips)
   if (duration > 600)
     throw Error('Split projects longer than 10 minutes before rendering.')
   const canvas = document.createElement('canvas')
@@ -138,7 +159,8 @@ async function renderMovie(
     )
   const els = new Map(),
     tracks = clips.filter(
-      (c: any) => ['audio', 'video'].includes(c.type) && c.volume,
+      (c: any) =>
+        ['audio', 'video'].includes(c.type) && c.volume && c.freezeAt == null,
     )
   const mix = tracks.length
     ? new OfflineAudioContext(2, Math.ceil(duration * 44100), 44100)
@@ -209,7 +231,7 @@ async function renderMovie(
         const el = els.get(c.id),
           pos = Math.min(
             el.duration - 0.001,
-            c.offset + (t - c.start) * c.speed,
+            c.freezeAt ?? c.offset + (t - c.start) * c.speed,
           )
         if (Math.abs(el.currentTime - pos) > 0.0005) {
           const ready = until(el, 'seeked')
@@ -250,8 +272,14 @@ export function VideoStudio({
     [modal, show] = useState(false),
     [zoom, setZoom] = useState(62),
     [tab, setTab] = useState('Clip'),
+    [bin, setBin] = useState('Media'),
     [loop, setLoop] = useState(false),
     [snap, setSnap] = useState(true)
+  const aiStatus = useAI(ls, toast),
+    backgrounds = useBackgrounds(ls)
+  const visibleLanes = lanes.filter(
+    (i) => i < 4 || ls.some((a: any) => a.track === i),
+  )
   const fps = v.fps || 24
   const canvas = useRef<HTMLCanvasElement>(null),
     els = useRef(new Map()),
@@ -262,21 +290,39 @@ export function VideoStudio({
   const change = (clips: any) => patch({ clips })
   const edit = (a: any) =>
     change(ls.map((x: any) => (x === c ? { ...x, ...a } : x)))
-  const add = async (a: any) => {
+  const add = async (a: any, overlay = bin === 'Overlay') => {
     const type = a.type.split('/')[0],
-      track = type === 'audio' ? 3 : 0,
+      track = type === 'audio' ? 3 : overlay ? 1 : 0,
       start = Math.max(0, ...ls.filter((x: any) => x.track === track).map(end))
-    const item: any = clip(a.id, type, start, 4, track)
+    const item: any = clip(a.id, type, overlay ? t : start, 4, track)
+    playing(false)
+    if (overlay && type === 'audio')
+      return toast('Choose an image or video to overlay')
     if (type !== 'image') {
       const el = element(item)
       await until(el, 'loadedmetadata')
       if (!Number.isFinite(el.duration)) return toast('Unsupported duration')
       item.len = item.source = el.duration
     }
+    if (overlay) {
+      if (type === 'image' && t < duration)
+        item.len = Math.max(0.04, Math.min(4, duration - t))
+      item.track = overlays.find(
+        (i) =>
+          !ls.some(
+            (b: any) =>
+              b.track === i && b.start < end(item) && item.start < end(b),
+          ),
+      )
+      if (!item.track)
+        return toast('All five overlay tracks are occupied here.')
+      Object.assign(item, { x: 77, y: 75, zoom: 38, fit: 'Contain', volume: 0 })
+    }
     change([...ls, item])
     setSel(item.id)
     setTab('Clip')
-    seek(start)
+    seek(item.start)
+    setBin('Media')
   }
   const jump = (n: number) => {
     playing(false)
@@ -299,7 +345,7 @@ export function VideoStudio({
       const active = t >= item.start && t < end(item)
       if (!play || !active) el.pause()
       if (!active) continue
-      const pos = item.offset + (t - item.start) * item.speed
+      const pos = item.freezeAt ?? item.offset + (t - item.start) * item.speed
       if (Math.abs(el.currentTime - pos) > (play ? 0.18 : 0.015))
         el.currentTime = pos
       el.playbackRate = item.speed
@@ -309,10 +355,10 @@ export function VideoStudio({
         0,
         1,
       )
-      if (play && el.paused) el.play().catch(() => {})
+      if (play && el.paused && item.freezeAt == null) el.play().catch(() => {})
     }
     draw()
-  }, [ls, t, play, v.w, v.h])
+  }, [ls, t, play, v.w, v.h, aiStatus, backgrounds])
   useEffect(() => () => els.current.forEach((el) => el.pause?.()), [])
   useEffect(() => {
     if (!play) return
@@ -396,6 +442,51 @@ export function VideoStudio({
     playing(false)
     seek(next.start)
   }
+  const freeze = () => {
+    if (t < c.start || t >= end(c))
+      return toast('Place the playhead inside the selected video.')
+    playing(false)
+    const at = t - c.start
+    const still = {
+      ...c,
+      ...tween(c, at / c.len),
+      id: uid(),
+      start: t,
+      len: 2,
+      source: undefined,
+      volume: 0,
+      keys: [],
+      transition: 0,
+      freezeAt: c.offset + at * c.speed,
+      stack: c.stack
+        ?.filter((f: any) => (f.from ?? 0) <= at && (f.to ?? c.len) > at)
+        .map((f: any) => ({
+          ...f,
+          from: undefined,
+          to: undefined,
+          fade: 0,
+          elapsed: (f.elapsed || 0) + at,
+        })),
+    }
+    const after = { ...trimmed(c, at, c.len), id: uid(), start: t + 2 }
+    change(
+      ls.flatMap((a: any) =>
+        a === c
+          ? [
+              ...(at > 0.001 ? [trimmed(c, 0, at)] : []),
+              still,
+              ...(c.len - at > 0.001 ? [after] : []),
+            ]
+          : [
+              a.track === c.track && a.start >= end(c)
+                ? { ...a, start: a.start + 2 }
+                : a,
+            ],
+      ),
+    )
+    setSel(still.id)
+    chooseTab('Clip')
+  }
   const snapshot = () =>
     canvas.current?.toBlob(
       (blob) => blob && publish(blob, p.name + '-' + t.toFixed(2) + '.png'),
@@ -441,7 +532,10 @@ export function VideoStudio({
     e.stopPropagation()
     setSel(a.id)
     playing(false)
-    if (a.type === 'audio') setTab('Clip')
+    if (a.type === 'audio' || (!visual(a) && ['Cutout', 'FX'].includes(tab))) {
+      setTab('Clip')
+      setBin('Media')
+    }
     const target = e.currentTarget,
       origin = e.clientX,
       edge = e.target.dataset.edge
@@ -520,6 +614,45 @@ export function VideoStudio({
     ])
     toast('Track joined. Export to merge into one MP4.')
   }
+  function poseEdit(attrs: any) {
+    if (!c.keys?.length) return edit(attrs)
+    const at = clamp((t - c.start) / c.len, 0, 1)
+    edit({
+      keys: [
+        ...c.keys.filter((k: any) => Math.abs(k.at - at) > 0.0005),
+        { ...tween(c, at), at, ...attrs },
+      ].sort((a, b) => a.at - b.at),
+    })
+  }
+  function movePreview(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!c || c.hidden || c.type === 'audio' || t < c.start || t >= end(c))
+      return
+    playing(false)
+    const target = e.currentTarget,
+      r = target.getBoundingClientRect(),
+      pose = tween(c, (t - c.start) / c.len)
+    const x = e.clientX,
+      y = e.clientY
+    target.setPointerCapture(e.pointerId)
+    const align = (v: number) =>
+      snap && Math.abs(v - 50) < 1.5
+        ? 50
+        : clamp(Math.round(v * 10) / 10, -50, 150)
+    target.onpointermove = (ev) =>
+      poseEdit({
+        x: align(pose.x + (100 * (ev.clientX - x)) / r.width),
+        y: align(pose.y + (100 * (ev.clientY - y)) / r.height),
+      })
+    target.onlostpointercapture = () => {
+      target.onpointermove = null
+      target.onlostpointercapture = null
+    }
+  }
+  const chooseTab = (name: string) => {
+    setTab(name)
+    if (name === 'FX') setBin('FX library')
+    else if (bin === 'FX library') setBin('Media')
+  }
   const prop = (
     name: string,
     k: string,
@@ -542,35 +675,82 @@ export function VideoStudio({
     <div className="workspace" style={{ minWidth: 830 }}>
       <div className="workrow">
         <div className="column">
-          <div className="inside">
-            <h3>Media bin</h3>
-            <Assets p={p} types="image video audio" add={add} upload={upload} />
-            <Btn
-              icon={Type}
-              className="wide outline"
-              text="Text / subtitle"
-              onClick={() => {
-                const a = clip('', 'text', t, 3, 2)
-                change([...ls, a])
-                setSel(a.id)
-                setTab('Clip')
-              }}
-            />
-            <div className="tools" style={{ marginTop: 10 }}>
-              <Btn icon={Captions} text="Import SRT" onClick={subs} />
-              <Btn
-                icon={DownloadIcon}
-                title="Save SRT"
-                disabled={!ls.some((item: any) => item.type === 'text')}
-                onClick={() =>
-                  download(p.name + '.srt', toSrt(ls), 'text/plain')
-                }
-              />
+          <div className="inside" key={bin}>
+            <div className="modes dock">
+              {['Media', 'Overlay', 'FX library'].map((name) => (
+                <button
+                  key={name}
+                  className={bin === name ? 'active' : ''}
+                  onClick={() => {
+                    setBin(name)
+                    if (name === 'FX library') setTab('FX')
+                    else if (tab === 'FX') setTab('Clip')
+                  }}
+                >
+                  {name}
+                </button>
+              ))}
             </div>
-            <p className="hint">
-              Click media to append it. Select a clip and change its track to
-              overlay it.
-            </p>
+            {bin === 'FX library' ? (
+              <Gallery l={visual(c) ? c : null} edit={edit} toast={toast} />
+            ) : bin === 'Overlay' ? (
+              <>
+                <h3>Add overlay</h3>
+                <p className="hint">
+                  Choose a photo or video at {t.toFixed(2)}s. Drag it on the
+                  preview to position it. Overlay audio starts muted.
+                </p>
+                <Assets
+                  p={p}
+                  types="image video"
+                  add={(a: any) => add(a, true).catch(toast)}
+                  upload={upload}
+                />
+              </>
+            ) : (
+              <>
+                <h3>Media bin</h3>
+                <button
+                  className="wide outline cutbtn"
+                  onClick={() => setBin('Overlay')}
+                >
+                  <Layers />
+                  Add overlay
+                </button>
+                <Assets
+                  p={p}
+                  types="image video audio"
+                  add={(a: any) => add(a, false).catch(toast)}
+                  upload={upload}
+                />
+                <Btn
+                  icon={Type}
+                  className="wide outline"
+                  text="Text / subtitle"
+                  onClick={() => {
+                    const a = clip('', 'text', t, 3, 2)
+                    change([...ls, a])
+                    setSel(a.id)
+                    setTab('Clip')
+                  }}
+                />
+                <div className="tools" style={{ marginTop: 10 }}>
+                  <Btn icon={Captions} text="Import SRT" onClick={subs} />
+                  <Btn
+                    icon={DownloadIcon}
+                    title="Save SRT"
+                    disabled={!ls.some((item: any) => item.type === 'text')}
+                    onClick={() =>
+                      download(p.name + '.srt', toSrt(ls), 'text/plain')
+                    }
+                  />
+                </div>
+                <p className="hint">
+                  Click to append. Drag media onto the preview to add an overlay
+                  at the playhead.
+                </p>
+              </>
+            )}
           </div>
           <Split />
         </div>
@@ -599,12 +779,26 @@ export function VideoStudio({
               {v.w} × {v.h}
             </button>
           </div>
-          <div className="stage">
+          <div
+            className="stage"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              const a = [...stock, ...p.assets].find(
+                (i) => i.id === e.dataTransfer.getData('asset'),
+              )
+              if (a) add(a, true).catch(toast)
+            }}
+          >
             <canvas
               ref={canvas}
               width={v.w}
               height={v.h}
-              style={{ width: 'min(96cqw,' + (96 * v.w) / v.h + 'cqh)' }}
+              onPointerDown={movePreview}
+              style={{
+                touchAction: 'none',
+                cursor: c && c.type !== 'audio' ? 'move' : 'default',
+                width: 'min(96cqw,' + (96 * v.w) / v.h + 'cqh)',
+              }}
             />
           </div>
           <div className="tabs">
@@ -633,7 +827,7 @@ export function VideoStudio({
             <Btn
               title="Export current frame"
               icon={Camera}
-              disabled={!duration}
+              disabled={!duration || !!aiStatus}
               onClick={snapshot}
             />
             {t.toFixed(2)} / {duration.toFixed(2)}s<div className="spacer" />
@@ -646,25 +840,62 @@ export function VideoStudio({
         </div>
         <div className="column end">
           <Split side="right" />
-          <div className="inside">
-            <h3>Clip properties</h3>
+          <div className="inside" key={tab}>
+            <div className="row">
+              <h3>Clip properties</h3>
+              {visual(c) && (
+                <Btn
+                  icon={c.hidden ? EyeOff : Eye}
+                  title={c.hidden ? 'Show picture' : 'Hide picture'}
+                  onClick={() => edit({ hidden: !c.hidden })}
+                />
+              )}
+            </div>
+            {visual(c) && (
+              <button
+                className={
+                  'wide outline cutbtn ' + (tab === 'Cutout' ? 'active' : '')
+                }
+                onClick={() => {
+                  playing(false)
+                  chooseTab('Cutout')
+                }}
+              >
+                <Scissors />
+                Cutout & masks
+              </button>
+            )}
             {c ? (
               <>
                 <div className="modes">
                   {(c.type === 'audio'
                     ? ['Clip']
-                    : ['Clip', 'Motion', 'Effects']
+                    : visual(c)
+                      ? ['Clip', 'Motion', 'Effects', 'FX']
+                      : ['Clip', 'Motion', 'Effects']
                   ).map((x) => (
                     <button
                       key={x}
                       className={x === tab ? 'active' : ''}
-                      onClick={() => setTab(x)}
+                      onClick={() => chooseTab(x)}
                     >
                       {x}
                     </button>
                   ))}
                 </div>
-                {tab === 'Motion' && c.type !== 'audio' ? (
+                {tab === 'Cutout' && visual(c) ? (
+                  <CutPanel
+                    assets={p.assets}
+                    key={c.id}
+                    c={c}
+                    edit={edit}
+                    source={() => els.current.get(c.id)}
+                    time={t}
+                    status={aiStatus}
+                  />
+                ) : tab === 'FX' && visual(c) ? (
+                  <Stack l={c} edit={edit} toast={toast} time={t} />
+                ) : tab === 'Motion' && c.type !== 'audio' ? (
                   <Keyframes c={c} time={t} jump={jump} edit={edit} />
                 ) : tab === 'Effects' && c.type !== 'audio' ? (
                   <Effects c={c} edit={edit} />
@@ -690,6 +921,98 @@ export function VideoStudio({
                         }}
                       />
                     </div>
+                    {visual(c) && (
+                      <>
+                        <h3 className="layoutHead">Quick layout</h3>
+                        <div className="layouts">
+                          {(
+                            [
+                              ['Full', 50, 50, 100, 'None'],
+                              ['Inset', 77, 75, 38, 'None'],
+                              ['Circle', 76, 73, 42, 'Circle'],
+                              ['Left', 25, 50, 49, 'None'],
+                              ['Right', 75, 50, 49, 'None'],
+                              ['Center', 50, 50, 54, 'Rounded rectangle'],
+                            ] as const
+                          ).map(([name, x, y, zoom, maskShape]) => (
+                            <button
+                              key={name}
+                              onClick={() => {
+                                const attrs = { x, y, zoom }
+                                const at = clamp((t - c.start) / c.len, 0, 1)
+                                edit({
+                                  ...attrs,
+                                  fit: name === 'Full' ? 'Cover' : 'Contain',
+                                  maskShape,
+                                  maskX: 50,
+                                  maskY: 50,
+                                  maskSize: 100,
+                                  maskAspect: 100,
+                                  maskAngle: 0,
+                                  invertShape: false,
+                                  maskBlur: 0,
+                                  ...(c.keys?.length
+                                    ? {
+                                        keys: [
+                                          ...c.keys.filter(
+                                            (k: any) =>
+                                              Math.abs(k.at - at) > 0.0005,
+                                          ),
+                                          { ...tween(c, at), at, ...attrs },
+                                        ].sort((a, b) => a.at - b.at),
+                                      }
+                                    : {}),
+                                })
+                              }}
+                            >
+                              {name}
+                            </button>
+                          ))}
+                        </div>
+                        <details className="clipcrop">
+                          <summary>Crop edges</summary>
+                          {['Left', 'Right', 'Top', 'Bottom'].map((edge, i) => {
+                            const k = 'crop' + edge,
+                              other =
+                                'crop' + ['Right', 'Left', 'Bottom', 'Top'][i]
+                            return (
+                              <Range
+                                key={k}
+                                name={'Crop ' + edge}
+                                max={95 - (c[other] || 0)}
+                                value={c[k] || 0}
+                                onChange={(n: number) => edit({ [k]: n })}
+                              />
+                            )
+                          })}
+                          <button
+                            className="wide outline"
+                            onClick={() =>
+                              edit({
+                                cropLeft: 0,
+                                cropRight: 0,
+                                cropTop: 0,
+                                cropBottom: 0,
+                              })
+                            }
+                          >
+                            Reset crop
+                          </button>
+                        </details>
+                        <Range
+                          name="Layer size"
+                          min={5}
+                          max={400}
+                          value={tween(c, (t - c.start) / c.len).zoom}
+                          onChange={(zoom: number) => poseEdit({ zoom })}
+                        />
+                        <Range
+                          name="Layer opacity"
+                          value={tween(c, (t - c.start) / c.len).opacity}
+                          onChange={(opacity: number) => poseEdit({ opacity })}
+                        />
+                      </>
+                    )}
                     {c.source && (
                       <div className="tools">
                         <Btn
@@ -726,9 +1049,9 @@ export function VideoStudio({
                       value={c.track}
                       onChange={(e) => edit({ track: +e.target.value })}
                     >
-                      {['Main', 'Overlay', 'Titles', 'Audio'].map((n, i) => (
+                      {lanes.map((i) => (
                         <option key={i} value={i}>
-                          {n}
+                          {laneNames[i]}
                         </option>
                       ))}
                     </select>
@@ -765,16 +1088,14 @@ export function VideoStudio({
                           value={c.offset}
                           step={0.01}
                           max={c.source - 0.04}
-                          onChange={(offset: number) =>
-                            edit({
-                              offset,
-                              len: clamp(
-                                c.len + (c.offset - offset) / c.speed,
-                                0.04,
-                                (c.source - offset) / c.speed,
-                              ),
-                            })
-                          }
+                          onChange={(offset: number) => {
+                            const from = clamp(
+                              (offset - c.offset) / c.speed,
+                              -c.offset / c.speed,
+                              c.len - 0.04,
+                            )
+                            edit({ ...trimmed(c, from, c.len), start: c.start })
+                          }}
                         />
                         <Range
                           name="Speed"
@@ -822,8 +1143,7 @@ export function VideoStudio({
                           <option>Cover</option>
                           <option>Contain</option>
                         </select>
-                        {!c.keys?.length &&
-                          prop('Crop / scale', 'zoom', 5, 400)}
+
                         {prop('Brightness', 'brightness', 0, 200)}
                         {prop('Contrast', 'contrast', 0, 200)}
                         {prop('Saturation', 'saturate', 0, 200)}
@@ -842,6 +1162,9 @@ export function VideoStudio({
       <div className="timeline">
         <div className="tabs">
           <Btn text="Split" icon={Scissors} onClick={split} />
+          {c?.type === 'video' && c.freezeAt == null && (
+            <Btn text="Freeze frame" icon={Camera} onClick={freeze} />
+          )}
           <Btn disabled={!c} text="Duplicate" icon={Copy} onClick={duplicate} />
           <Btn
             className={snap ? 'active' : ''}
@@ -862,10 +1185,13 @@ export function VideoStudio({
             onChange={(e) => setZoom(+e.target.value)}
           />
         </div>
-        <div style={{ overflow: 'auto' }}>
+        <div style={{ overflow: 'auto', maxHeight: '29vh' }}>
           <div
             className="tracks"
-            style={{ width: Math.max(760, (duration + 1) * zoom) }}
+            style={{
+              height: 30 + 36 * visibleLanes.length,
+              width: Math.max(760, (duration + 1) * zoom),
+            }}
             onPointerDown={(e) => {
               const box = e.currentTarget.getBoundingClientRect()
               jump((e.clientX - box.left) / zoom)
@@ -894,13 +1220,13 @@ export function VideoStudio({
                 </small>
               ),
             )}
-            {['Main', 'Overlay', 'Titles', 'Audio'].map((label, i) => (
+            {visibleLanes.map((track, i) => (
               <span
                 className="trackLabel"
                 style={{ top: 27 + i * 36 }}
-                key={label}
+                key={track}
               >
-                {label}
+                {laneNames[track]}
               </span>
             ))}
             {ls.map((a: any) => (
@@ -908,11 +1234,12 @@ export function VideoStudio({
                 key={a.id}
                 style={{
                   left: a.start * zoom,
-                  top: 24 + a.track * 36,
+                  top: 24 + visibleLanes.indexOf(a.track) * 36,
                   width: Math.max(4, a.len * zoom),
-                  background: ['#493d87', '#28675e', '#875233', '#27497c'][
-                    a.track
-                  ],
+                  background:
+                    ['#493d87', '#28675e', '#875233', '#27497c'][a.track] ||
+                    '#296658',
+                  opacity: a.hidden ? 0.48 : 1,
                   outline: sel === a.id ? '1px solid #c2adff' : '',
                 }}
                 onPointerDown={(e) => manipulate(e, a)}
@@ -932,6 +1259,9 @@ export function VideoStudio({
                   />
                 ))}
                 <span className="clipname">
+                  {a.freezeAt != null ? 'Still · ' : ''}
+                  {a.person || a.keyed || a.refine?.length ? '✂ ' : ''}
+                  {a.stack?.length ? 'FX ' + a.stack.length + ' · ' : ''}
                   {a.type === 'text'
                     ? a.text
                     : [...stock, ...p.assets].find((z) => z.id === a.asset)

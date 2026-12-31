@@ -1,3 +1,7 @@
+import { CutPanel, masked } from './CutPanel'
+import { cutSource, prepareLayers, useBackgrounds, useAI } from './cutout'
+import { applyFX } from './fx'
+import { Gallery, Stack } from './FXLibrary'
 import { layout } from './layouts'
 import { Stamp } from 'lucide-react'
 import {
@@ -164,7 +168,7 @@ function draw(c: CanvasRenderingContext2D, s: any, sel?: string, temp?: any) {
             ? Math.min(w / im.width, h / im.height)
             : Math.max(w / im.width, h / im.height)
         b.drawImage(
-          im,
+          cutSource(im, l),
           (w - im.width * k) / 2,
           (h - im.height * k) / 2,
           im.width * k,
@@ -218,7 +222,7 @@ function draw(c: CanvasRenderingContext2D, s: any, sel?: string, temp?: any) {
       c.shadowOffsetX = l.sx ?? 8
       c.shadowOffsetY = l.sy ?? 12
     }
-    c.drawImage(b.canvas, -w / 2, -h / 2, w, h)
+    c.drawImage(masked(applyFX(b.canvas, l), l), -w / 2, -h / 2, w, h)
     if (sel === l.id && !l.locked) {
       c.globalCompositeOperation = 'source-over'
       c.shadowColor = 'transparent'
@@ -270,6 +274,8 @@ export function CanvasStudio({
     [flow, setFlow] = useState(1),
     [tolerance, setTolerance] = useState(55),
     [tab, setTab] = useState('Layer')
+  const aiStatus = useAI(ls, toast),
+    backgrounds = useBackgrounds(ls)
   const [origin, sample] = useState<any>(null)
   const ref = useRef<HTMLCanvasElement>(null),
     drag = useRef<any>(null)
@@ -357,6 +363,12 @@ export function CanvasStudio({
                 ? {
                     ...v,
                     ...resetTone,
+                    person: false,
+                    keyed: false,
+                    refine: [],
+                    backdrop: '',
+                    stack: [],
+                    maskShape: 'None',
                     cutout: 0,
                     wand: [],
                     mask: [],
@@ -400,9 +412,10 @@ export function CanvasStudio({
     return () => {
       live = false
     }
-  }, [s, sel, guide, compare])
+  }, [s, sel, guide, compare, aiStatus, backgrounds])
   commands.current.export = () => show('Export artwork')
   const output = async (fmt: string) => {
+    await prepareLayers(ls)
     await Promise.all(
       ls
         .filter((v: any) => v.asset && !v.hidden)
@@ -639,160 +652,196 @@ export function CanvasStudio({
     <div className="workrow">
       <div className="column">
         <div className="inside">
-          <h3>Tools</h3>
-          <div className="tools" style={{ marginTop: 12 }}>
-            {[
-              ['Move', MousePointer2],
-              ['Pan', Hand],
-              ['Brush', Brush],
-              ['Erase mask', Eraser],
-              ['Sample color', Pipette],
-              ['Remove region', WandSparkles],
-              ['Clone stamp', Stamp],
-            ].map(([t, I]: any) => (
-              <Btn
-                key={t}
-                icon={I}
-                title={t}
-                className={tool === t ? 'active' : ''}
-                onClick={() => useTool(t)}
-              />
-            ))}
-          </div>
-          <small className="toolhint">
-            {tool === 'Move'
-              ? 'Drag corners to resize · Shift locks ratio'
-              : tool}
-          </small>
-          {tool === 'Remove region' && (
-            <>
-              <p className="hint">
-                Click a connected color region to erase it.
-              </p>
-              <Range
-                name="Tolerance"
-                value={tolerance}
-                max={240}
-                onChange={setTolerance}
-              />
-              {l?.wand?.length > 0 && (
-                <button onClick={() => edit({ wand: [] })}>
-                  Restore regions
-                </button>
-              )}
-            </>
-          )}
-          {tool === 'Clone stamp' && (
-            <p className="hint">
-              {origin?.id === l?.id && origin
-                ? 'Paint to copy. Alt-click to replace the source.'
-                : 'Click once to sample, then paint on the same layer.'}
-            </p>
-          )}
-          {['Brush', 'Erase mask', 'Clone stamp'].includes(tool) && (
-            <>
-              <Range
-                name="Flow"
-                value={flow}
-                step={0.01}
-                max={1}
-                onChange={setFlow}
-              />{' '}
-              <Range
-                name="Brush size"
-                value={size}
-                min={1}
-                max={240}
-                onChange={weight}
-              />
-              <input
-                aria-label="Brush color"
-                type="color"
-                value={color}
-                onChange={(e) => tint(e.target.value)}
-              />
-              <Btn
-                className="wide"
-                text="New drawing layer"
-                icon={Plus}
-                onClick={() => {
-                  const a = layer('drawing', { x: 0, y: 0, w: s.w, h: s.h })
-                  add(a)
-                  useTool('Brush')
-                }}
-              />
-              {l && (
-                <Btn text="Clear strokes" onClick={() => edit({ mask: [] })} />
-              )}
-            </>
-          )}
-          <hr />
-          <h3>Elements</h3>
-          <Btn
-            icon={Type}
-            text="Add text"
-            className="wide outline"
-            onClick={() => add(text())}
-          />
-          <div className="tools" style={{ marginTop: 10 }}>
-            {[
-              ['rect', Square],
-              ['ellipse', Circle],
-              ['triangle', Triangle],
-              ['star', Star],
-              ['hexagon', Hexagon],
-              ['diamond', Diamond],
-            ].map(([type, I]: any) => (
-              <Btn
-                key={type}
-                icon={I}
-                title={type}
-                onClick={() =>
-                  add(
-                    layer(type, {
-                      x: s.w * 0.25,
-                      y: s.h * 0.25,
-                      w: s.w * 0.4,
-                      h: s.h * 0.4,
-                    }),
-                  )
-                }
-              />
-            ))}
-            {['★', '♥', '✦', '⚡', '➜', '✿'].map((t) => (
-              <button key={t} onClick={() => add(text(t))}>
-                {t}
-              </button>
-            ))}
-          </div>
-          <hr />
-          <h3>Project assets</h3>
-          <Assets {...{ p, upload, add: asset }} />
-          <hr />
-          <h3>Templates</h3>
-          {[
-            ['desert', 'MOTION'],
-            ['peaks', 'ASCEND'],
-            ['city', 'MIDNIGHT'],
-            ['surf', 'FLOW'],
-          ].map(([id, t]) => (
+          <div className="modes dock">
             <button
-              key={id}
-              className="wide"
-              style={{
-                background:
-                  'linear-gradient(#0004,#0005),url(' +
-                  media.get(id) +
-                  ') center/cover',
-                color: 'white',
-                fontWeight: 800,
-                height: 63,
-              }}
-              onClick={() => apply(id, t)}
+              className={tab !== 'FX' ? 'active' : ''}
+              onClick={() => setTab('Layer')}
             >
-              {t}
+              Tools
             </button>
-          ))}
+            <button
+              className={tab === 'FX' ? 'active' : ''}
+              onClick={() => setTab('FX')}
+            >
+              FX library
+            </button>
+          </div>
+          {tab === 'FX' ? (
+            <Gallery l={l} edit={edit} toast={toast} />
+          ) : (
+            <>
+              <button
+                className={
+                  'wide outline cutbtn ' + (tab === 'Cutout' ? 'active' : '')
+                }
+                disabled={!l || l.locked || l.type !== 'image'}
+                onClick={() => {
+                  setTab('Cutout')
+                  useTool('Move')
+                }}
+              >
+                <Scissors />
+                Cutout & masks
+              </button>
+              <h3>Tools</h3>
+              <div className="tools" style={{ marginTop: 12 }}>
+                {[
+                  ['Move', MousePointer2],
+                  ['Pan', Hand],
+                  ['Brush', Brush],
+                  ['Erase mask', Eraser],
+                  ['Sample color', Pipette],
+                  ['Remove region', WandSparkles],
+                  ['Clone stamp', Stamp],
+                ].map(([t, I]: any) => (
+                  <Btn
+                    key={t}
+                    icon={I}
+                    title={t}
+                    className={tool === t ? 'active' : ''}
+                    onClick={() => useTool(t)}
+                  />
+                ))}
+              </div>
+              <small className="toolhint">
+                {tool === 'Move'
+                  ? 'Drag corners to resize · Shift locks ratio'
+                  : tool}
+              </small>
+              {tool === 'Remove region' && (
+                <>
+                  <p className="hint">
+                    Click a connected color region to erase it.
+                  </p>
+                  <Range
+                    name="Tolerance"
+                    value={tolerance}
+                    max={240}
+                    onChange={setTolerance}
+                  />
+                  {l?.wand?.length > 0 && (
+                    <button onClick={() => edit({ wand: [] })}>
+                      Restore regions
+                    </button>
+                  )}
+                </>
+              )}
+              {tool === 'Clone stamp' && (
+                <p className="hint">
+                  {origin?.id === l?.id && origin
+                    ? 'Paint to copy. Alt-click to replace the source.'
+                    : 'Click once to sample, then paint on the same layer.'}
+                </p>
+              )}
+              {['Brush', 'Erase mask', 'Clone stamp'].includes(tool) && (
+                <>
+                  <Range
+                    name="Flow"
+                    value={flow}
+                    step={0.01}
+                    max={1}
+                    onChange={setFlow}
+                  />{' '}
+                  <Range
+                    name="Brush size"
+                    value={size}
+                    min={1}
+                    max={240}
+                    onChange={weight}
+                  />
+                  <input
+                    aria-label="Brush color"
+                    type="color"
+                    value={color}
+                    onChange={(e) => tint(e.target.value)}
+                  />
+                  <Btn
+                    className="wide"
+                    text="New drawing layer"
+                    icon={Plus}
+                    onClick={() => {
+                      const a = layer('drawing', { x: 0, y: 0, w: s.w, h: s.h })
+                      add(a)
+                      useTool('Brush')
+                    }}
+                  />
+                  {l && (
+                    <Btn
+                      text="Clear strokes"
+                      onClick={() => edit({ mask: [] })}
+                    />
+                  )}
+                </>
+              )}
+              <hr />
+              <h3>Elements</h3>
+              <Btn
+                icon={Type}
+                text="Add text"
+                className="wide outline"
+                onClick={() => add(text())}
+              />
+              <div className="tools" style={{ marginTop: 10 }}>
+                {[
+                  ['rect', Square],
+                  ['ellipse', Circle],
+                  ['triangle', Triangle],
+                  ['star', Star],
+                  ['hexagon', Hexagon],
+                  ['diamond', Diamond],
+                ].map(([type, I]: any) => (
+                  <Btn
+                    key={type}
+                    icon={I}
+                    title={type}
+                    onClick={() =>
+                      add(
+                        layer(type, {
+                          x: s.w * 0.25,
+                          y: s.h * 0.25,
+                          w: s.w * 0.4,
+                          h: s.h * 0.4,
+                        }),
+                      )
+                    }
+                  />
+                ))}
+                {['★', '♥', '✦', '⚡', '➜', '✿'].map((t) => (
+                  <button key={t} onClick={() => add(text(t))}>
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <hr />
+              <h3>Project assets</h3>
+              <Assets {...{ p, upload, add: asset }} />
+              <hr />
+              <h3>Templates</h3>
+              {[
+                ['desert', 'MOTION'],
+                ['peaks', 'ASCEND'],
+                ['city', 'MIDNIGHT'],
+                ['surf', 'FLOW'],
+              ].map(([id, t]) => (
+                <button
+                  key={id}
+                  className="wide"
+                  style={{
+                    background:
+                      'linear-gradient(#0004,#0005),url(' +
+                      media.get(id) +
+                      ') center/cover',
+                    color: 'white',
+                    fontWeight: 800,
+                    height: 63,
+                  }}
+                  onClick={() => apply(id, t)}
+                >
+                  {t}
+                </button>
+              ))}
+            </>
+          )}{' '}
         </div>
         <Split />
       </div>
@@ -976,8 +1025,23 @@ export function CanvasStudio({
             <p>Unlock this layer to edit.</p>
           ) : l ? (
             <>
+              {l.type === 'image' && (
+                <button
+                  className={
+                    'wide outline keyToggle ' +
+                    (tab === 'Cutout' ? 'active' : '')
+                  }
+                  onClick={() => {
+                    setTab('Cutout')
+                    useTool('Move')
+                  }}
+                >
+                  <Scissors />
+                  Remove BG
+                </button>
+              )}
               <div className="modes">
-                {['Layer', 'Style', 'Color'].map((x) => (
+                {['Layer', 'Style', 'Color', 'FX'].map((x) => (
                   <button
                     key={x}
                     className={tab === x ? 'active' : ''}
@@ -987,7 +1051,18 @@ export function CanvasStudio({
                   </button>
                 ))}
               </div>
-              {tab === 'Style' ? (
+              {tab === 'Cutout' && l.type === 'image' ? (
+                <CutPanel
+                  assets={p.assets}
+                  key={l.id}
+                  c={l}
+                  edit={edit}
+                  source={() => image(l.asset)}
+                  status={aiStatus}
+                />
+              ) : tab === 'FX' ? (
+                <Stack l={l} edit={edit} toast={toast} />
+              ) : tab === 'Style' ? (
                 <>
                   <BrushStyle l={l} edit={edit} />
                   {l.type === 'image' && (
@@ -1189,7 +1264,7 @@ export function CanvasStudio({
                   className="wide outline"
                   key={fmt}
                   text={fmt.toUpperCase()}
-                  onClick={() => output(fmt)}
+                  onClick={() => output(fmt).catch(toast)}
                 />
               ))}
             </>

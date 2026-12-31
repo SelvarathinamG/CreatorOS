@@ -51,10 +51,25 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
  expect(p.locator('.tracks button')).to_have_count(3)
  click('Export')
  p.get_by_label('Width').fill('480')
- p.get_by_label('Height').fill('270')
+ p.get_by_label('Height',exact=True).fill('270')
  out=save('Render MP4','edited.mp4')
  info=subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type,width,height,duration','-of','csv',str(out)]).decode()
  print(info)
  assert 'video,480,270' in info and 'audio' in info
  assert not errors
  print('H.264/AAC import, detach, drag trim, transition, split and re-export passed')
+ # Insert a two-second hold inside the first segment, then verify the export.
+ p.locator('.tracks button').first.click()
+ click('Freeze frame')
+ expect(p.locator('.tracks button')).to_have_count(5)
+ assert float(p.get_by_label('Length (s)').input_value())==2
+ p.locator('.clipcrop summary').click()
+ p.get_by_role('slider',name='Crop Left',exact=True).press('ArrowRight')
+ click('Export')
+ hold=save('Render MP4','hold.mp4')
+ def pixels(t):
+    return subprocess.check_output(['ffmpeg','-loglevel','error','-ss',t,'-i',str(hold),'-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','-'])
+ a,b=pixels('0.8'),pixels('1.8')
+ assert len(a)==480*270*3 and sum(abs(i-j) for i,j in zip(a,b))/len(a)<2
+ assert not errors
+ print('Freeze frame and clip edge crop passed')

@@ -1,9 +1,39 @@
 import { build } from 'esbuild'
+import { gzipSync } from 'node:zlib'
 import fs from 'node:fs'
 fs.mkdirSync('dist', { recursive: true })
 const result = await build({
   entryPoints: ['src/main.tsx'],
   bundle: true,
+  plugins: [
+    {
+      name: 'offline-vision',
+      setup(b) {
+        b.onResolve({ filter: /^offline-vision$/ }, () => ({
+          path: 'vision',
+          namespace: 'offline',
+        }))
+        b.onLoad({ filter: /.*/, namespace: 'offline' }, () => {
+          const base =
+            'node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.'
+          const files = [
+            base + 'js',
+            base + 'wasm',
+            'models/selfie_segmenter.tflite',
+          ]
+          return {
+            contents:
+              'export default ' +
+              JSON.stringify(
+                files.map((file) =>
+                  gzipSync(fs.readFileSync(file)).toString('base64'),
+                ),
+              ),
+          }
+        })
+      },
+    },
+  ],
   minify: true,
   target: 'chrome120',
   write: false,
@@ -41,3 +71,6 @@ fs.appendFileSync(
   'dist/NOTICE.txt',
   fs.readFileSync('node_modules/@mediabunny/aac-encoder/README.md'),
 )
+
+for (const file of ['models/README.md', 'models/LICENSE.txt'])
+  fs.appendFileSync('dist/NOTICE.txt', fs.readFileSync(file))

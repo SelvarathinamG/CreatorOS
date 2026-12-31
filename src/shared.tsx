@@ -293,6 +293,38 @@ export async function restore(file: File) {
     )
   )
     throw Error('Invalid project structure')
+  for (const a of [...p.photo.layers, ...p.design.layers, ...p.video.clips]) {
+    if (
+      a.stack &&
+      (!Array.isArray(a.stack) ||
+        a.stack.length > 8 ||
+        a.stack.some(
+          (e: any) =>
+            !e ||
+            typeof e.name !== 'string' ||
+            !Number.isFinite(e.amount) ||
+            (e.radius != null && !(e.radius > 0 && e.radius <= 140)),
+        ))
+    )
+      throw Error('Invalid effect stack')
+    if (
+      a.refine &&
+      (!Array.isArray(a.refine) ||
+        a.refine.some(
+          (r: any) =>
+            !r ||
+            !Array.isArray(r.points) ||
+            !r.points.length ||
+            r.points.some(
+              (xy: any) =>
+                !Array.isArray(xy) ||
+                xy.length !== 2 ||
+                !xy.every(Number.isFinite),
+            ),
+        ))
+    )
+      throw Error('Invalid cutout strokes')
+  }
   for (const l of [...p.photo.layers, ...p.design.layers])
     if (
       !ok(l.w) ||
@@ -331,8 +363,10 @@ export async function restore(file: File) {
       ...p.photo.layers,
       ...p.video.clips,
       p.social,
-    ])
+    ]) {
       if (l.asset === old) l.asset = id
+      if (l.bgAsset === old) l.bgAsset = id
+    }
     await set(id, b)
     await register(a, b)
   }

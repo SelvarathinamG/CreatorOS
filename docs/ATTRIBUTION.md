@@ -10,3 +10,5 @@ The example photos were downloaded from images.unsplash.com for the editable sam
 
 Run npm run build to regenerate dist/NOTICE.txt. It includes bundled package notices and the FFmpeg LGPL terms and rebuild notes for @mediabunny/aac-encoder. See https://github.com/Vanilagy/mediabunny and https://github.com/FFmpeg/FFmpeg/commit/60a2818f76dcd1fee3155b1791304af104a0fc1b for implementation details.
 The application uses the unmodified encoder package. You may replace it with a compatible rebuilt package and rebuild the application. Keep the Electron and Chromium notices shipped in the Windows folder. Review patent and distribution obligations for the selected territories before commercial release.
+
+MediaPipe Tasks Vision and the selfie segmenter are packaged locally under Apache 2.0. See [model provenance](../models/README.md) and [license](../models/LICENSE.txt). The build appends these notices to dist/NOTICE.txt.

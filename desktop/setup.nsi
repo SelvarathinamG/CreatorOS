@@ -1,6 +1,6 @@
 Unicode true
 Name "CreatorOS"
-OutFile "..\release\CreatorOS-1.1-Setup-x64.exe"
+OutFile "..\release\CreatorOS-1.2-Setup-x64.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\CreatorOS"
 SetCompressor zlib

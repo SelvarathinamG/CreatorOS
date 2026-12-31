@@ -1,10 +1,12 @@
-# CreatorOS • 1.1 preview
+# CreatorOS • 1.2 preview
 
 A local-first workspace for code, photos, graphics, video and social publishing. React and TypeScript run in the browser or an Electron desktop shell. Editing, local rendering and project storage need no billing account.
 
 ![Dashboard with studio shortcuts and three editable example projects](docs/dashboard.png)
 
 ## New editing tools
+
+**1.2** adds five picture-in-picture tracks, preview dragging, six quick layouts, clip edge cropping, freeze frames and a shared cutout panel. Remove people’s backgrounds locally, replace a sky or a wall by picking its color, and refine a matte with erase and restore brushes. Stack up to eight of the 30 effects on a layer. Save custom presets in this browser or installation.
 
 Read the [editing guide](docs/EDITING.md) for keyframe animation, clip handles, frame stepping, audio separation, SRT files, chroma key, masks, blend modes, photo retouching, curves and layer styling.
 
@@ -15,7 +17,7 @@ Read the [editing guide](docs/EDITING.md) for keyframe animation, clip handles, 
 
 Open the supplied dist/index.html in a recent desktop Chrome or Edge browser, or use a stable HTTPS origin or localhost for predictable storage and WebCodecs. The hosted edition stores work in the current browser. Switching browsers, devices, site addresses or desktop installations does not transfer data.
 
-On Windows 10/11 x64, the separate CreatorOS-1.1-Setup-x64.exe installs to the current user's local Programs folder with desktop and Start shortcuts. The preview installer is unsigned and has not been run on Windows. Verify its hash and review the source before installation. No administrator or social credentials are required. Remove via Installed apps. Uninstalling does not erase your user data.
+On Windows 10/11 x64, the separate CreatorOS-1.2-Setup-x64.exe installs to the current user's local Programs folder with desktop and Start shortcuts. The preview installer is unsigned and has not been run on Windows. Verify its hash and review the source before installation. No administrator or social credentials are required. Remove via Installed apps. Uninstalling does not erase your user data.
 
 1. Choose New project and select a starting studio, or open a sample project.
 2. Use the vertical rail or top dropdown to switch studios in that project. Starting a studio on Home creates a new project.
@@ -29,8 +31,8 @@ On Windows 10/11 x64, the separate CreatorOS-1.1-Setup-x64.exe installs to the c
 | --- | --- | --- |
 | Code | CodeMirror, tabs, path explorer, new/import/rename/delete files, language-aware highlighting, completions where provided, search/replace, ZIP export, opt-in live preview, console and diagnostics | HTML, CSS, JS and TypeScript run in a sandboxed web preview. No dependency installer or module bundler inside that preview. Browser DevTools handle debugging. |
 | Desktop code tools | Confirmed shell commands, stop, Python, Java, C, C++, Git init/status/commit/remote/push | Install Python, JDK, GCC/G++ and Git on PATH. Standalone source files only. Java main class must match filename. No interactive stdin, persistent shell, breakpoint debugger or GitHub account management. |
-| Photo and Design | Shared Canvas 2D layers, drag, snap to center, numeric geometry, hide, order, opacity, text, uploaded fonts, shapes, symbols, brush, eraser masks, adjustments, crop, resize and templates | Import media then click the thumbnail to place it. Move pans layers, Pan moves the view. Clear background for transparency. Remove corner color keys out pixels similar to the upper left pixel. No AI segmentation or healing tool. SVG embeds a flattened raster composite. |
-| Video | Main, overlay, title and audio tracks, playhead, trim, drag, split, reorder, gap removal, text, fades, color filters, crop/scale, speed, mixing and local MP4 export at 24–60 fps | Click media to append. Trim in and Length set the source window. Join track closes gaps and export combines the result. Edge transitions include fade, wipe, zoom, iris and slide. Short clips recommended. No automatic transcription. |
+| Photo and Design | Shared Canvas 2D layers, drag, snap to center, numeric geometry, hide, order, opacity, text, uploaded fonts, shapes, symbols, brush, eraser masks, adjustments, crop, resize and templates | Import media then click the thumbnail to place it. Move pans layers, Pan moves the view. Clear background for transparency. Remove corner color keys out pixels similar to the upper left pixel. Automatic segmentation targets people. Other subjects can be isolated manually. SVG embeds a flattened raster composite. |
+| Video | Main, overlay, title and audio tracks, playhead, trim, drag, split, reorder, gap removal, text, fades, color filters, crop/scale, speed, mixing and local MP4 export at 24–60 fps | Click media to append. Trim in and Length set the source window. Join track closes gaps and export combines the result. Twelve edge transitions include spin, blinds, clock, bounce, flip, rise and diagonal. Short clips recommended. No automatic transcription. |
 | Social | Saved drafts, hashtags, media preview, multi-select, status and history, manual downloads, optional desktop OAuth adapters | See [social setup](docs/SOCIAL.md). The web app always uses manual export. Direct API publishing is unverified and requires your provider configuration. |
 
 ### Storage and security
@@ -53,7 +55,7 @@ npm run dev
 Open http://127.0.0.1:5173. Run npm run build after edits. Run npm run desktop for Electron on the host OS. The desktop entry point is desktop/main.cjs. The preload bridges only explicit IPC calls. Code execution and social tokens stay in the main process. src/shared.tsx holds shared project data and serialization. Each editor is a separate module.
 
 - Type checking uses npx tsc. npm test runs Node tests with Python, JDK, GCC, G++ and Git installed. Linux was used for these tests.
-- Run npm run build then python3 tests/browser.py with Python Playwright, Pillow, Chromium, FFmpeg and FFprobe installed. This checks offline browser workflows, a rendered frame, stream metadata, backup recovery and narrow-screen layout. It uses a temporary local browser context with network disabled. Run python3 tests/editors.py for the new controls and pixel assertions, and python3 tests/footage.py for synthetic H.264 footage and timeline interactions.
+- Run npm run build then python3 tests/browser.py with Python Playwright, Pillow, Chromium, FFmpeg and FFprobe installed. This checks offline browser workflows, a rendered frame, stream metadata, backup recovery and narrow-screen layout. It uses a temporary local browser context with network disabled. Run python3 tests/editors.py for the new controls and pixel assertions, and python3 tests/footage.py for synthetic H.264 footage and timeline interactions. Run python3 tests/composite.py for dual video overlays, timed effects, keyed pixels, brushes, PNGs, preset reuse and stage dragging. TEST_PORTRAIT optionally points to a portrait for a local AI check.
 - For a Windows release run npm run windows on Linux with curl, unzip and NSIS makensis on PATH. ELECTRON_ZIP optionally points to a cached official archive. The build checks its SHA-256 against the pinned npm Electron package before extraction. Review the release on a clean Windows VM, test compilers and OAuth, and sign the binaries before public distribution.
 - For Cloudflare Pages use the dist directory as a static direct upload or configure npm run build with output directory dist. No server or database binding is needed. Keep oauth.json outside the deploy directory. Deploying a new origin creates a separate local workspace.
 

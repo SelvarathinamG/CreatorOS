@@ -1,8 +1,29 @@
-# CreatorOS 1.1 • Editing guide
+# CreatorOS 1.2 • Editing guide
 
 Use an existing project or open a sample on Home. The studio selector at the top switches tools without leaving your current project. Use the project name menu to download a .creatoros backup before major changes.
 
+## Put a person over another video
+
+1. In **Video Studio**, import and click your background clip. Put the playhead where the person should appear.
+2. Choose **Add overlay**, then choose the person's clip. You can also drag its thumbnail straight onto the preview. CreatorOS picks a free overlay track. Up to five overlay tracks sit above Main, with titles on top. Overlay audio starts muted. Click **Unmute** to keep the voice.
+3. In **Clip**, choose **Full** for a full-frame subject, **Circle** for a reaction shot, or **Inset** for picture-in-picture. Drag the selected clip on the preview. Adjust Layer size, opacity and Crop edges. Moving a keyed clip adds or edits a key at the playhead.
+4. Choose **Cutout & masks → Auto cutout · People**. Leave Background on Transparent to reveal your video. For a single replacement picture select Image, then choose a project photo. Blur and Solid work inside the same source frame.
+5. Fine-tune Person threshold and Hair softness. Higher thresholds remove more. Invert subject lets you work on the background alone. For a green screen choose **Chroma key** and click on the source thumbnail to sample the color. Adjust tolerance, edge softness and spill reduction.
+6. Paint on the source thumbnail with **Erase** and **Restore**. These marks stay at the same source coordinates for the clip. For a moving subject the automatic model calculates a fresh mask per frame. Choose Mask for a circle, rounded rectangle, diamond, split, band, star, heart or triangle. Adjust size, height, angle, center, feather and inversion.
+7. Use **Export → Render MP4**. MP4 includes the composite over black wherever there is no visible layer. For transparent stills, use Photo Studio, clear the canvas background, hide lower layers and export a PNG.
+
+The same cutout controls are available for image layers in Photo and Design. The bundled MediaPipe model processes people on your device and requires WebGL 2 and a modern browser with WebAssembly SIMD. It can miss edges, hair and objects. Use the brush for touch-ups. Video cutout processing uses at most 1920 pixels on the long edge. Multiple effects and local segmentation can slow playback and rendering. Try a shorter clip or lower resolution first.
+
+## Effects library
+
+Select a picture or video and open **FX library**. Choose individual effects or **Packs**. Packs append several effects together. The right panel renders the stack from top to bottom. Adjust the mix, reorder, bypass or remove effects. Selective area restricts an effect to a soft circle or the area outside it. Video timing uses seconds from the clip start. Set FX in, FX out, Fade FX and animation speed. **Save FX preset** stores reusable effect settings on this device without clip timing. A project backup includes applied effects, cutouts and replacement assets.
+
 ## Motion and timeline
+
+- **Freeze frame** inserts a silent two-second hold into the selected video's track. Adjust Length to change the hold. Later clips on that track move at insertion. Other tracks stay in place. Detached audio keeps playing separately.
+- A text clip's Effects panel includes a Typewriter duration. Zero shows the entire caption at once. The reveal groups combined characters including Tamil graphemes.
+- Motion offers twelve entrance and exit styles including Spin, Blinds, Clock, Bounce, Flip, Rise and Diagonal.
+
 
 1. Open Neon Nights in Video Studio. Select the first clip. On the ruler, click the start of that clip.
 2. Choose **Motion → Add keyframe** (the diamond with a plus). Move the playhead to three seconds. Change Scale to 130 and Horizontal to 60. CreatorOS adds another keyframe. Choose Smooth easing and press Space to preview the zoom.

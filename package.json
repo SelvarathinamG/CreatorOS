@@ -1,6 +1,6 @@
 {
   "name": "creatoros",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
@@ -26,6 +26,7 @@
     "@fontsource-variable/inter": "^6.0.2",
     "@fontsource-variable/space-grotesk": "^6.0.2",
     "@mediabunny/aac-encoder": "^1.66.8",
+    "@mediapipe/tasks-vision": "0.10.32",
     "@uiw/react-codemirror": "^4.25.20",
     "fflate": "^0.8.4",
     "idb-keyval": "^6.3.0",

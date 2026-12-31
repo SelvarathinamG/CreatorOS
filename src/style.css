@@ -1206,3 +1206,127 @@ hr {
     width: 254px;
   }
 }
+
+/* Clip compositing and effect browser */
+.modes.dock {
+  margin: 0 0 16px;
+}
+.dock button {
+  white-space: nowrap;
+  font-size: 11px;
+}
+.cutbtn {
+  margin: 10px 0 14px;
+  color: var(--accent);
+  background: var(--active);
+  font-size: 13px;
+}
+.keyToggle {
+  margin-top: 12px;
+}
+.refine {
+  width: 100%;
+  touch-action: none;
+  cursor: crosshair;
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.inside .modes svg {
+  width: 13px;
+  height: 13px;
+}
+.inside .modes button {
+  gap: 3px;
+}
+.layouts,
+.fxgrid {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.layoutHead {
+  margin: 16px 0 10px;
+}
+.layouts button,
+.fxgrid button,
+.chips button {
+  background: var(--panel2);
+  font-size: 11px;
+  padding: 7px 2px;
+}
+.layouts button:hover,
+.fxgrid button:hover,
+.chips button:hover {
+  border-color: var(--accent);
+}
+.chips {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.chips button {
+  padding: 5px 7px;
+}
+.fxsearch {
+  margin: 12px 0;
+  font-size: 12px;
+}
+.fxgrid {
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 9px;
+}
+.fxgrid button {
+  flex-direction: column;
+  padding: 3px 3px 7px;
+  gap: 6px;
+}
+.fxgrid canvas {
+  width: 100%;
+  border-radius: 5px;
+}
+.fxcard {
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+.fxcard button {
+  font-size: 12px;
+  padding: 6px;
+}
+.fxcard button svg {
+  width: 15px;
+  height: 15px;
+}
+.fxcard summary {
+  margin: 12px 0;
+  color: var(--accent);
+  cursor: pointer;
+}
+.fxcard .wide {
+  margin: 7px 0;
+}
+.fxcard label {
+  margin: 10px 0;
+}
+.fxcard .row {
+  margin: 0;
+}
+.modes.dock {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  box-shadow: 0 -16px 0 5px var(--panel);
+}
+
+.clipcrop {
+  font-size: 12px;
+  margin: 13px 0;
+}
+.clipcrop summary {
+  cursor: pointer;
+  color: var(--accent);
+}
