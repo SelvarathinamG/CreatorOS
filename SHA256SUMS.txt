@@ -1,0 +1,2 @@
+2fbbcac83f39f0ba5a6f35d2840fcd259258a4f67054a2d9d03921a9d7e3f82f  CreatorOS-1.1-Setup-x64.exe
+226b7ce63911d788aedd472a5ac57c73b0dad02911b8bbbaf46ed4db3a3065fc  CreatorOS-1.1-Web.zip
