@@ -1,3 +1,27 @@
+import { layout } from './layouts'
+import { Stamp } from 'lucide-react'
+import {
+  Looks,
+  BrushStyle,
+  Arrange,
+  Tone,
+  shape,
+  filter,
+  tonePixels,
+  knockOut,
+  resetTone,
+} from './effects'
+import {
+  Lock,
+  Unlock,
+  Star,
+  Hexagon,
+  Diamond,
+  Pipette,
+  WandSparkles,
+  Grid3x3,
+  SplitSquareHorizontal,
+} from 'lucide-react'
 import React, { useState, useEffect, useRef } from 'react'
 import {
   Assets,
@@ -52,6 +76,7 @@ const presets: any = {
 }
 const path = (c: any, s: any, w: number, h: number) => {
   c.globalCompositeOperation = s.erase ? 'destination-out' : 'source-over'
+  c.globalAlpha = s.flow ?? 1
   c.strokeStyle = s.color
   c.lineWidth = s.size * w
   c.lineCap = 'round'
@@ -60,7 +85,34 @@ const path = (c: any, s: any, w: number, h: number) => {
   s.points.forEach(([x, y]: any, i: number) =>
     i ? c.lineTo(x * w, y * h) : c.moveTo(x * w, y * h),
   )
-  c.stroke()
+  if (s.clone) {
+    const copy = scratch(w, h)
+    copy.drawImage(c.canvas, 0, 0)
+    const brush = scratch(w, h)
+    path(brush, { ...s, clone: undefined, color: '#fff', flow: 1 }, w, h)
+    brush.globalCompositeOperation = 'source-in'
+    brush.drawImage(
+      copy.canvas,
+      (s.points[0][0] - s.clone[0]) * w,
+      (s.points[0][1] - s.clone[1]) * h,
+    )
+    c.drawImage(brush.canvas, 0, 0)
+  } else if (
+    s.points.every(
+      ([x, y]: any) => x === s.points[0][0] && y === s.points[0][1],
+    )
+  ) {
+    c.beginPath()
+    c.arc(
+      s.points[0][0] * w,
+      s.points[0][1] * h,
+      (s.size * w) / 2,
+      0,
+      Math.PI * 2,
+    )
+    c.fillStyle = s.color
+    c.fill()
+  } else c.stroke()
 }
 function scratch(w: number, h: number) {
   const a = document.createElement('canvas')
@@ -91,6 +143,8 @@ function process(c: CanvasRenderingContext2D, l: any) {
               src[j - w * 4] -
               src[j + w * 4])
   }
+  for (const seed of l.wand || []) knockOut(d, w, h, seed)
+  tonePixels(d, w, h, l)
   c.putImageData(im, 0, 0)
 }
 function draw(c: CanvasRenderingContext2D, s: any, sel?: string, temp?: any) {
@@ -116,33 +170,39 @@ function draw(c: CanvasRenderingContext2D, s: any, sel?: string, temp?: any) {
           im.width * k,
           im.height * k,
         )
-        if (l.sharp || l.cutout) process(b, l)
+        if (
+          l.sharp ||
+          l.cutout ||
+          l.wand?.length ||
+          l.curve ||
+          l.temperature ||
+          l.exposure ||
+          l.shadows ||
+          l.highlights ||
+          l.tint ||
+          l.grain ||
+          l.vignette
+        )
+          process(b, l)
       }
-    } else if (l.type === 'text') {
-      b.font =
-        (l.bold ? 'bold ' : '') + l.size + 'px "' + l.font + '",sans-serif'
-      b.textBaseline = 'middle'
-      b.textAlign = l.align || 'left'
-      const lines = l.text.split('\n')
-      lines.forEach((t: string, i: number) =>
-        b.fillText(
-          t,
-          l.align === 'center' ? w / 2 : l.align === 'right' ? w : 0,
-          h / 2 + (i - (lines.length - 1) / 2) * l.size * 1.15,
+    } else shape(b, l)
+    if (l.frameShape) {
+      b.globalCompositeOperation = 'destination-in'
+      b.fillStyle = 'black'
+      b.beginPath()
+      if (l.frameShape === 'Oval')
+        b.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2)
+      else
+        b.roundRect(
+          0,
+          0,
           w,
-        ),
-      )
-    } else if (l.type === 'ellipse') {
-      b.beginPath()
-      b.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2)
+          h,
+          l.frameShape === 'Rounded' ? Math.min(w, h) * 0.16 : 0,
+        )
       b.fill()
-    } else if (l.type === 'triangle') {
-      b.beginPath()
-      b.moveTo(w / 2, 0)
-      b.lineTo(w, h)
-      b.lineTo(0, h)
-      b.fill()
-    } else if (l.type === 'rect') b.fillRect(0, 0, w, h)
+      b.globalCompositeOperation = 'source-over'
+    }
     for (const stroke of l.mask) path(b, stroke, w, h)
     if (temp && sel === l.id) path(b, temp, w, h)
     c.save()
@@ -150,27 +210,25 @@ function draw(c: CanvasRenderingContext2D, s: any, sel?: string, temp?: any) {
     c.rotate((l.angle * Math.PI) / 180)
     c.scale(l.fx ? -1 : 1, l.fy ? -1 : 1)
     c.globalAlpha = l.opacity
-    c.filter =
-      'brightness(' +
-      l.brightness +
-      '%) contrast(' +
-      l.contrast +
-      '%) saturate(' +
-      l.saturate +
-      '%) hue-rotate(' +
-      l.hue +
-      'deg) blur(' +
-      l.blur +
-      'px)'
+    c.filter = filter(l)
+    c.globalCompositeOperation = l.blend || 'source-over'
+    if (l.shadow) {
+      c.shadowColor = l.shadowColor || '#080410'
+      c.shadowBlur = l.softness ?? 18
+      c.shadowOffsetX = l.sx ?? 8
+      c.shadowOffsetY = l.sy ?? 12
+    }
     c.drawImage(b.canvas, -w / 2, -h / 2, w, h)
-    if (sel === l.id) {
+    if (sel === l.id && !l.locked) {
+      c.globalCompositeOperation = 'source-over'
+      c.shadowColor = 'transparent'
       c.filter = 'none'
       c.globalAlpha = 1
       c.strokeStyle = '#ac7aff'
       c.lineWidth = Math.max(2, s.w / 520)
       c.strokeRect(-w / 2, -h / 2, w, h)
       c.fillStyle = 'white'
-      const r = s.w / 165
+      const r = s.w / 145
       for (const x of [-w / 2, w / 2])
         for (const y of [-h / 2, h / 2]) c.fillRect(x - r, y - r, 2 * r, 2 * r)
     }
@@ -206,14 +264,55 @@ export function CanvasStudio({
     [modal, show] = useState(''),
     [dims, setDims] = useState([s.w, s.h]),
     [crop, cut] = useState([0, 0]),
-    [snap, snapping] = useState(true)
+    [snap, snapping] = useState(true),
+    [guide, setGuide] = useState(false),
+    [compare, setCompare] = useState(false),
+    [flow, setFlow] = useState(1),
+    [tolerance, setTolerance] = useState(55),
+    [tab, setTab] = useState('Layer')
+  const [origin, sample] = useState<any>(null)
   const ref = useRef<HTMLCanvasElement>(null),
     drag = useRef<any>(null)
   const l = ls.find((v: any) => v.id === sel)
   const change = (a: any) => update({ [key]: { ...s, ...a } })
   const edit = (a: any, id = sel) =>
     change({ layers: ls.map((v: any) => (v.id === id ? { ...v, ...a } : v)) })
+  useEffect(() => {
+    const keydown = (e: KeyboardEvent) => {
+      if (
+        modal ||
+        !l ||
+        l.locked ||
+        ['INPUT', 'SELECT', 'TEXTAREA'].includes(
+          (e.target as HTMLElement).tagName,
+        )
+      )
+        return
+      const step = e.shiftKey ? 10 : 1
+      const diff: any = {
+        ArrowUp: [0, -step],
+        ArrowDown: [0, step],
+        ArrowLeft: [-step, 0],
+        ArrowRight: [step, 0],
+      }
+      if (diff[e.key]) {
+        e.preventDefault()
+        edit({ x: l.x + diff[e.key][0], y: l.y + diff[e.key][1] })
+      }
+      if (e.key === 'Delete') {
+        change({ layers: ls.filter((v: any) => v !== l) })
+        choose(null)
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault()
+        add({ ...l, id: uid(), x: l.x + 20, y: l.y + 20 })
+      }
+    }
+    window.addEventListener('keydown', keydown)
+    return () => window.removeEventListener('keydown', keydown)
+  })
   const add = (v: any) => {
+    setTab('Layer')
     change({ layers: [...ls, v] })
     choose(v.id)
     useTool('Move')
@@ -246,20 +345,62 @@ export function CanvasStudio({
     else im.onload = place
   }
   function render(temp?: any) {
-    if (ref.current) draw(ref.current.getContext('2d')!, s, sel, temp)
+    if (!ref.current) return
+    const ctx = ref.current.getContext('2d')!
+    draw(
+      ctx,
+      compare
+        ? {
+            ...s,
+            layers: ls.map((v: any) =>
+              v === l
+                ? {
+                    ...v,
+                    ...resetTone,
+                    cutout: 0,
+                    wand: [],
+                    mask: [],
+                    shadow: false,
+                    blend: 'source-over',
+                    frameShape: '',
+                  }
+                : v,
+            ),
+          }
+        : s,
+      compare ? undefined : sel,
+      temp,
+    )
+    if (guide) {
+      ctx.save()
+      ctx.strokeStyle = '#ffffffaf'
+      ctx.lineWidth = s.w / 1000
+      ctx.beginPath()
+      for (const n of [1, 2]) {
+        ctx.moveTo((s.w * n) / 3, 0)
+        ctx.lineTo((s.w * n) / 3, s.h)
+        ctx.moveTo(0, (s.h * n) / 3)
+        ctx.lineTo(s.w, (s.h * n) / 3)
+      }
+      ctx.stroke()
+      ctx.restore()
+    }
   }
   useEffect(() => {
     let live = true
     render()
+    if (!ls.some((v: any) => v.asset && !image(v.asset)?.complete)) return
     Promise.allSettled(
-      ls.filter((v: any) => v.asset).map((v: any) => image(v.asset)?.decode()),
+      ls
+        .filter((v: any) => v.asset && !image(v.asset)?.complete)
+        .map((v: any) => image(v.asset)?.decode()),
     ).then(() => {
       if (live) render()
     })
     return () => {
       live = false
     }
-  }, [s, sel])
+  }, [s, sel, guide, compare])
   commands.current.export = () => show('Export artwork')
   const output = async (fmt: string) => {
     await Promise.all(
@@ -269,20 +410,16 @@ export function CanvasStudio({
     )
     const c = scratch(s.w, s.h)
     if (fmt === 'svg') {
-      const layers = ls
-        .filter((l: any) => !l.hidden)
-        .map((l: any) => {
-          draw(c, { ...s, bg: '#00000000', layers: [l] })
-          return (
-            '<image width="' +
-            s.w +
-            '" height="' +
-            s.h +
-            '" href="' +
-            c.canvas.toDataURL() +
-            '"/>'
-          )
-        })
+      draw(c, s)
+      const layers = [
+        '<image width="' +
+          s.w +
+          '" height="' +
+          s.h +
+          '" href="' +
+          c.canvas.toDataURL() +
+          '"/>',
+      ]
       await publish(
         new Blob(
           [
@@ -290,9 +427,7 @@ export function CanvasStudio({
               s.w +
               '" height="' +
               s.h +
-              '"><rect width="100%" height="100%" fill="' +
-              (/^#[0-9a-f]{6,8}$/i.test(s.bg) ? s.bg : 'none') +
-              '"/>' +
+              '">' +
               layers.join('') +
               '</svg>',
           ],
@@ -327,11 +462,44 @@ export function CanvasStudio({
       drag.current = { x: e.clientX, y: e.clientY, pan }
       return
     }
-    if (tool === 'Erase mask' || tool === 'Brush') {
+    if (tool === 'Sample color') {
+      const sample = scratch(s.w, s.h)
+      draw(sample, s)
+      const rgb = sample.getImageData(x, y, 1, 1).data
+      const value =
+        '#' +
+        Array.from(rgb.slice(0, 3), (v) =>
+          v.toString(16).padStart(2, '0'),
+        ).join('')
+      tint(value)
+      if (l && !l.locked && l.type !== 'image') edit({ color: value })
+      toast('Sampled ' + value)
+      useTool('Move')
+      return
+    }
+    if (tool === 'Remove region') {
+      if (!l || l.type !== 'image' || l.locked)
+        return toast('Select an unlocked photo layer')
+      const pt = local(l, x, y)
+      if (pt.every((v) => v >= 0 && v <= 1))
+        edit({ wand: [...(l.wand || []), [...pt, tolerance]] })
+      return
+    }
+    if (tool === 'Clone stamp' || tool === 'Erase mask' || tool === 'Brush') {
+      if (l?.locked) return toast('Unlock this layer to paint')
       if (!l) return toast('Select a layer or add a drawing layer')
       const pt = local(l, x, y)
+      if (tool === 'Clone stamp' && (e.altKey || origin?.id !== l.id)) {
+        if (pt.some((v) => v < 0 || v > 1))
+          return toast('Select a source inside the layer')
+        sample({ id: l.id, pt })
+        toast('Source set. Paint the destination.')
+        return
+      }
       drag.current = {
         stroke: {
+          clone: tool === 'Clone stamp' ? origin.pt : undefined,
+          flow,
           erase: tool === 'Erase mask',
           points: [pt, pt],
           size: size / l.w,
@@ -341,9 +509,36 @@ export function CanvasStudio({
       render(drag.current.stroke)
       return
     }
+    if (l && !l.locked && !l.hidden) {
+      const [u, v] = local(l, x, y),
+        tol = (13 * s.w) / ref.current!.getBoundingClientRect().width
+      if (
+        Math.abs(u - Math.round(u)) * l.w < tol &&
+        Math.abs(v - Math.round(v)) * l.h < tol &&
+        u >= -tol / l.w &&
+        u <= 1 + tol / l.w &&
+        v >= -tol / l.h &&
+        v <= 1 + tol / l.h
+      ) {
+        drag.current = {
+          corner: true,
+          v: l,
+          ux: (u > 0.5 ? 1 : -1) * (l.fx ? -1 : 1),
+          uy: (v > 0.5 ? 1 : -1) * (l.fy ? -1 : 1),
+          x,
+          y,
+        }
+        return
+      }
+    }
     const hit = [...ls]
       .reverse()
-      .find((v) => !v.hidden && local(v, x, y).every((z) => z >= 0 && z <= 1))
+      .find(
+        (v) =>
+          !v.hidden &&
+          !v.locked &&
+          local(v, x, y).every((z) => z >= 0 && z <= 1),
+      )
     choose(hit?.id)
     if (hit) drag.current = { x, y, v: hit }
   }
@@ -356,6 +551,35 @@ export function CanvasStudio({
     if (d.stroke) {
       d.stroke.points.push(local(l, x, y))
       render(d.stroke)
+      return
+    }
+    if (d.corner) {
+      const a = (d.v.angle * Math.PI) / 180,
+        cos = Math.cos(a),
+        sin = Math.sin(a)
+      let w = clamp(
+        Math.round(d.v.w + d.ux * ((x - d.x) * cos + (y - d.y) * sin)),
+        4,
+        8192,
+      )
+      let h = clamp(
+        Math.round(d.v.h + d.uy * ((y - d.y) * cos - (x - d.x) * sin)),
+        4,
+        8192,
+      )
+      if (e.shiftKey) h = clamp(Math.round((w * d.v.h) / d.v.w), 4, 8192)
+      const dx = ((w - d.v.w) * d.ux) / 2,
+        dy = ((h - d.v.h) * d.uy) / 2
+      edit(
+        {
+          x: d.v.x + (d.v.w - w) / 2 + dx * cos - dy * sin,
+          y: d.v.y + (d.v.h - h) / 2 + dx * sin + dy * cos,
+          w,
+          h,
+          ...(d.v.type === 'text' ? { size: (d.v.size * h) / d.v.h } : {}),
+        },
+        d.v.id,
+      )
       return
     }
     let nx = Math.round(d.v.x + x - d.x),
@@ -400,11 +624,11 @@ export function CanvasStudio({
     })
   const apply = (id: string, title: string) => {
     if (ls.length && !confirm('Replace this canvas? Undo restores it.')) return
-    const a = photoLayer(id, s.w, s.h),
-      b = text(title)
-    b.size = s.w * 0.14
-    change({ layers: [a, b] })
-    choose(b.id)
+    const layers = layout(id, title, s.w, s.h)
+    change({ layers })
+    choose(layers.at(-1).id)
+    setTab('Layer')
+    useTool('Move')
   }
   const order = (i: number, n: number) => {
     const layers = [...ls]
@@ -422,6 +646,9 @@ export function CanvasStudio({
               ['Pan', Hand],
               ['Brush', Brush],
               ['Erase mask', Eraser],
+              ['Sample color', Pipette],
+              ['Remove region', WandSparkles],
+              ['Clone stamp', Stamp],
             ].map(([t, I]: any) => (
               <Btn
                 key={t}
@@ -432,8 +659,45 @@ export function CanvasStudio({
               />
             ))}
           </div>
-          {['Brush', 'Erase mask'].includes(tool) && (
+          <small className="toolhint">
+            {tool === 'Move'
+              ? 'Drag corners to resize · Shift locks ratio'
+              : tool}
+          </small>
+          {tool === 'Remove region' && (
             <>
+              <p className="hint">
+                Click a connected color region to erase it.
+              </p>
+              <Range
+                name="Tolerance"
+                value={tolerance}
+                max={240}
+                onChange={setTolerance}
+              />
+              {l?.wand?.length > 0 && (
+                <button onClick={() => edit({ wand: [] })}>
+                  Restore regions
+                </button>
+              )}
+            </>
+          )}
+          {tool === 'Clone stamp' && (
+            <p className="hint">
+              {origin?.id === l?.id && origin
+                ? 'Paint to copy. Alt-click to replace the source.'
+                : 'Click once to sample, then paint on the same layer.'}
+            </p>
+          )}
+          {['Brush', 'Erase mask', 'Clone stamp'].includes(tool) && (
+            <>
+              <Range
+                name="Flow"
+                value={flow}
+                step={0.01}
+                max={1}
+                onChange={setFlow}
+              />{' '}
               <Range
                 name="Brush size"
                 value={size}
@@ -475,6 +739,9 @@ export function CanvasStudio({
               ['rect', Square],
               ['ellipse', Circle],
               ['triangle', Triangle],
+              ['star', Star],
+              ['hexagon', Hexagon],
+              ['diamond', Diamond],
             ].map(([type, I]: any) => (
               <Btn
                 key={type}
@@ -543,6 +810,21 @@ export function CanvasStudio({
               }}
             />
           ))}
+          <Btn
+            title="Thirds grid"
+            icon={Grid3x3}
+            className={guide ? 'active' : ''}
+            onClick={() => setGuide(!guide)}
+          />
+          <Btn
+            title="Hold to compare"
+            icon={SplitSquareHorizontal}
+            onPointerDown={(e: any) => {
+              e.currentTarget.setPointerCapture(e.pointerId)
+              setCompare(true)
+            }}
+            onLostPointerCapture={() => setCompare(false)}
+          />
           <div className="spacer" />
           <Btn
             icon={Minus}
@@ -598,7 +880,11 @@ export function CanvasStudio({
             }}
             onPointerDown={down}
             onPointerMove={motion}
-            onLostPointerCapture={() => {
+            onPointerCancel={() => {
+              drag.current = null
+              render()
+            }}
+            onPointerUp={() => {
               if (drag.current?.stroke)
                 edit({ mask: [...l.mask, drag.current.stroke] })
               drag.current = null
@@ -646,7 +932,18 @@ export function CanvasStudio({
                   title="Show or hide"
                   onClick={() => edit({ hidden: !v.hidden }, v.id)}
                 />
-                <button className="name" onClick={() => choose(v.id)}>
+                <Btn
+                  title={v.locked ? 'Unlock layer' : 'Lock layer'}
+                  icon={v.locked ? Lock : Unlock}
+                  onClick={() => edit({ locked: !v.locked }, v.id)}
+                />
+                <button
+                  className="name"
+                  onClick={() => {
+                    choose(v.id)
+                    setTab('Layer')
+                  }}
+                >
                   {v.text || v.name}
                 </button>
                 <Btn
@@ -675,156 +972,204 @@ export function CanvasStudio({
             <button onClick={() => change({ bg: '#00000000' })}>Clear</button>
           </div>
           <hr />
-          {l ? (
+          {l && l.locked ? (
+            <p>Unlock this layer to edit.</p>
+          ) : l ? (
             <>
-              <div className="row">
-                <h3>Properties</h3>
-                <Btn
-                  icon={Copy}
-                  title="Duplicate layer"
-                  onClick={() =>
-                    add({ ...l, id: uid(), x: l.x + 20, y: l.y + 20 })
-                  }
-                />
-                <Btn
-                  icon={Trash2}
-                  title="Delete layer"
-                  onClick={() => {
-                    change({ layers: ls.filter((x: any) => x !== l) })
-                    choose(null)
-                  }}
-                />
-              </div>
-              {l.type === 'text' && (
-                <>
-                  <textarea
-                    aria-label="Text"
-                    value={l.text}
-                    onChange={(e) => edit({ text: e.target.value })}
-                  />
-                  <select
-                    value={l.font}
-                    aria-label="Font"
-                    onChange={(e) => edit({ font: e.target.value })}
+              <div className="modes">
+                {['Layer', 'Style', 'Color'].map((x) => (
+                  <button
+                    key={x}
+                    className={tab === x ? 'active' : ''}
+                    onClick={() => setTab(x)}
                   >
-                    {[
-                      'Space Grotesk',
-                      'Inter',
-                      'Georgia',
-                      'Arial',
-                      'monospace',
-                      'Impact',
-                      ...p.assets
-                        .filter((a: any) => /\.(ttf|otf|woff2?)$/i.test(a.name))
-                        .map((a: any) => a.name),
-                    ].map((f) => (
-                      <option key={f}>{f}</option>
-                    ))}
-                  </select>
-                  <Field
-                    name="Font size"
-                    type="number"
-                    value={l.size}
-                    onChange={(n: number) => edit({ size: clamp(n, 1, 2000) })}
-                  />
-                  <div className="tools">
-                    <button
-                      className={l.bold ? 'active' : ''}
-                      onClick={() => edit({ bold: !l.bold })}
-                    >
-                      Bold
-                    </button>
-                    {['left', 'center', 'right'].map((a) => (
-                      <button key={a} onClick={() => edit({ align: a })}>
-                        {a}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-              {l.type !== 'image' && (
-                <Field
-                  name="Color"
-                  type="color"
-                  value={l.color}
-                  onChange={(color: string) => edit({ color })}
-                />
-              )}
-              <div className="twocol">
-                {['x', 'y', 'w', 'h'].map((k) => (
-                  <Field
-                    key={k}
-                    name={k.toUpperCase()}
-                    type="number"
-                    value={Math.round(l[k])}
-                    onChange={(v: number) =>
-                      edit({
-                        [k]: clamp(v, 'wh'.includes(k) ? 1 : -8192, 8192),
-                      })
-                    }
-                  />
+                    {x}
+                  </button>
                 ))}
               </div>
-              <div className="tools">
-                <Btn
-                  icon={RotateCw}
-                  title="Rotate"
-                  onClick={() => edit({ angle: (l.angle + 90) % 360 })}
-                />
-                <Btn
-                  icon={FlipHorizontal}
-                  title="Flip horizontal"
-                  onClick={() => edit({ fx: !l.fx })}
-                />
-                <Btn
-                  icon={FlipVertical}
-                  title="Flip vertical"
-                  onClick={() => edit({ fy: !l.fy })}
-                />
-                <Btn
-                  text="Center"
-                  onClick={() =>
-                    edit({ x: (s.w - l.w) / 2, y: (s.h - l.h) / 2 })
-                  }
-                />
-              </div>
-              {l.type === 'image' && (
+              {tab === 'Style' ? (
                 <>
-                  <Btn
-                    text="Fill background"
-                    className="wide"
-                    onClick={() => {
-                      const v = { ...l, x: 0, y: 0, w: s.w, h: s.h }
-                      change({ layers: [v, ...ls.filter((t: any) => t !== l)] })
-                    }}
-                  />
-                  <Range
-                    name="Remove corner color"
-                    max={250}
-                    value={l.cutout || 0}
-                    onChange={(cutout: number) => edit({ cutout })}
-                  />
+                  <BrushStyle l={l} edit={edit} />
+                  {l.type === 'image' && (
+                    <>
+                      <label>Frame</label>
+                      <div className="tools">
+                        {['None', 'Rounded', 'Oval'].map((frameShape) => (
+                          <button
+                            key={frameShape}
+                            onClick={() => edit({ frameShape })}
+                          >
+                            {frameShape}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </>
-              )}
-              {Object.entries({
-                opacity: 1,
-                angle: 360,
-                brightness: 200,
-                contrast: 200,
-                saturate: 250,
-                hue: 360,
-                blur: 20,
-                sharp: 100,
-              }).map(([k, max]) => (
-                <Range
-                  name={k}
-                  key={k}
-                  value={l[k]}
-                  max={max}
-                  step={max === 1 ? 0.01 : 1}
-                  onChange={(v: number) => edit({ [k]: v })}
-                />
-              ))}
+              ) : tab === 'Color' ? (
+                <>
+                  <Looks l={l} edit={edit} />
+                  {l.type === 'image' && <Tone l={l} edit={edit} />}
+                </>
+              ) : (
+                <>
+                  <div className="row">
+                    <h3>Properties</h3>
+                    <Btn
+                      icon={Copy}
+                      title="Duplicate layer"
+                      onClick={() =>
+                        add({ ...l, id: uid(), x: l.x + 20, y: l.y + 20 })
+                      }
+                    />
+                    <Btn
+                      icon={Trash2}
+                      title="Delete layer"
+                      onClick={() => {
+                        change({ layers: ls.filter((x: any) => x !== l) })
+                        choose(null)
+                      }}
+                    />
+                  </div>
+                  <Arrange l={l} s={s} edit={edit} />
+                  {l.type === 'text' && (
+                    <>
+                      <textarea
+                        aria-label="Text"
+                        value={l.text}
+                        onChange={(e) => edit({ text: e.target.value })}
+                      />
+                      <select
+                        value={l.font}
+                        aria-label="Font"
+                        onChange={(e) => edit({ font: e.target.value })}
+                      >
+                        {[
+                          'Space Grotesk',
+                          'Inter',
+                          'Georgia',
+                          'Arial',
+                          'monospace',
+                          'Impact',
+                          ...p.assets
+                            .filter((a: any) =>
+                              /\.(ttf|otf|woff2?)$/i.test(a.name),
+                            )
+                            .map((a: any) => a.name),
+                        ].map((f) => (
+                          <option key={f}>{f}</option>
+                        ))}
+                      </select>
+                      <Field
+                        name="Font size"
+                        type="number"
+                        value={l.size}
+                        onChange={(n: number) =>
+                          edit({ size: clamp(n, 1, 2000) })
+                        }
+                      />
+                      <div className="tools">
+                        <button
+                          className={l.bold ? 'active' : ''}
+                          onClick={() => edit({ bold: !l.bold })}
+                        >
+                          Bold
+                        </button>
+                        {['left', 'center', 'right'].map((a) => (
+                          <button key={a} onClick={() => edit({ align: a })}>
+                            {a}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  {l.type !== 'image' && (
+                    <Field
+                      name="Color"
+                      type="color"
+                      value={l.color}
+                      onChange={(color: string) => edit({ color })}
+                    />
+                  )}
+                  <div className="twocol">
+                    {['x', 'y', 'w', 'h'].map((k) => (
+                      <Field
+                        key={k}
+                        name={k.toUpperCase()}
+                        type="number"
+                        value={Math.round(l[k])}
+                        onChange={(v: number) =>
+                          edit({
+                            [k]: clamp(v, 'wh'.includes(k) ? 1 : -8192, 8192),
+                          })
+                        }
+                      />
+                    ))}
+                  </div>
+                  <div className="tools">
+                    <Btn
+                      icon={RotateCw}
+                      title="Rotate"
+                      onClick={() => edit({ angle: (l.angle + 90) % 360 })}
+                    />
+                    <Btn
+                      icon={FlipHorizontal}
+                      title="Flip horizontal"
+                      onClick={() => edit({ fx: !l.fx })}
+                    />
+                    <Btn
+                      icon={FlipVertical}
+                      title="Flip vertical"
+                      onClick={() => edit({ fy: !l.fy })}
+                    />
+                    <Btn
+                      text="Center"
+                      onClick={() =>
+                        edit({ x: (s.w - l.w) / 2, y: (s.h - l.h) / 2 })
+                      }
+                    />
+                  </div>
+                  {l.type === 'image' && (
+                    <>
+                      <Btn
+                        text="Fill background"
+                        className="wide"
+                        onClick={() => {
+                          const v = { ...l, x: 0, y: 0, w: s.w, h: s.h }
+                          change({
+                            layers: [v, ...ls.filter((t: any) => t !== l)],
+                          })
+                        }}
+                      />
+                      <Range
+                        name="Remove corner color"
+                        max={250}
+                        value={l.cutout || 0}
+                        onChange={(cutout: number) => edit({ cutout })}
+                      />
+                    </>
+                  )}
+                  {Object.entries({
+                    opacity: 1,
+                    angle: 360,
+                    brightness: 200,
+                    contrast: 200,
+                    saturate: 250,
+                    hue: 360,
+                    blur: 20,
+                    sharp: 100,
+                  }).map(([k, max]) => (
+                    <Range
+                      name={k}
+                      key={k}
+                      value={l[k]}
+                      max={max}
+                      step={max === 1 ? 0.01 : 1}
+                      onChange={(v: number) => edit({ [k]: v })}
+                    />
+                  ))}
+                </>
+              )}{' '}
             </>
           ) : (
             <p>Import a photo, choose a template or add elements to start.</p>
@@ -836,8 +1181,8 @@ export function CanvasStudio({
           {modal === 'Export artwork' ? (
             <>
               <p>
-                Download and add a copy to your shared assets. SVG contains
-                raster layers.
+                Download and add a copy to your shared assets. SVG embeds the
+                composited raster image.
               </p>
               {['png', 'jpg', 'webp', 'svg'].map((fmt) => (
                 <Btn

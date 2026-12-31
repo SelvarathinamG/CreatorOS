@@ -515,7 +515,7 @@ function App() {
             <br />
             Ctrl Z / Y · Undo / redo
           </p>
-          <small>CreatorOS 1.0</small>
+          <small>CreatorOS 1.1</small>
         </>
       ) : modal === 'Open project' ? (
         <>

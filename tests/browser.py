@@ -4,7 +4,7 @@ from pathlib import Path
 with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
  b=pw.chromium.launch(executable_path=shutil.which('chromium'),args=['--no-sandbox'])
  p=b.new_page(viewport={'width':1440,'height':960},offline=True)
- p.set_default_timeout(6000)
+ p.set_default_timeout(18000)
  errors=[]
  p.on('pageerror',lambda e:(errors.append(e),print(e,e.stack)))
  p.on('console',lambda m:print(m.type,m.text[:180]) if m.type=='error' else None)

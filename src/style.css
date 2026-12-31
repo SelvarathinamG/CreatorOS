@@ -1032,3 +1032,177 @@ hr {
   border-radius: 0;
   font: 13px monospace;
 }
+.modes {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 2px;
+  background: var(--base);
+  border: 1px solid var(--line);
+  padding: 3px;
+  border-radius: 10px;
+  margin: 12px 0 17px;
+}
+.modes button {
+  font-size: 12px;
+  padding: 8px 4px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.modes button.active {
+  background: var(--panel2) !important;
+  box-shadow: 0 2px 4px #0001;
+}
+.looks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin: 16px 0;
+}
+.looks button {
+  flex-direction: column;
+  background: var(--panel2);
+  padding: 3px 3px 7px;
+  gap: 5px;
+  font-size: 10px;
+  overflow: hidden;
+}
+.looks button.chosen {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.looks img {
+  width: 100%;
+  aspect-ratio: 1.12;
+  object-fit: cover;
+  border-radius: 5px;
+}
+.curve {
+  width: 100%;
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background:
+    linear-gradient(to right, var(--line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--line) 1px, transparent 1px), var(--base);
+  background-size: 25% 25%;
+  touch-action: none;
+  cursor: crosshair;
+  margin: 6px 0 16px;
+}
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0;
+}
+.choice select {
+  color: var(--text);
+  text-transform: capitalize;
+}
+.toolhint {
+  margin: 10px 0;
+  font-size: 11px;
+}
+.tools.arrange {
+  margin: 8px 0;
+  gap: 2px;
+}
+.tools.arrange button {
+  padding: 6px 3px;
+  flex: 1;
+}
+.column.end .tools {
+  margin-top: 10px;
+}
+.column.end .tools button {
+  flex: 1;
+}
+.tracks button {
+  isolation: isolate;
+  touch-action: none;
+  overflow: hidden;
+  padding: 4px 11px;
+}
+.tracks button .film {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.58;
+  z-index: -1;
+}
+.tracks .trim {
+  position: absolute;
+  height: 100%;
+  background: #f2eaffcc;
+  top: 0;
+  cursor: ew-resize;
+  width: 8px;
+  z-index: 3;
+  opacity: 0.28;
+}
+.tracks button:hover .trim,
+.tracks button:focus .trim {
+  opacity: 1;
+}
+.tracks .trim:after {
+  content: '';
+  display: block;
+  background: #342d50;
+  width: 2px;
+  height: 12px;
+  margin: 9px auto;
+}
+.trim.start {
+  left: 0;
+}
+.trim.finish {
+  right: 0;
+}
+.tracks .clipname {
+  pointer-events: none;
+  font-size: 11px;
+  text-shadow:
+    0 1px 3px #000,
+    0 0 7px #000;
+}
+.trackLabel {
+  position: absolute;
+  right: 15px;
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  padding: 6px;
+  pointer-events: none;
+}
+.keymark {
+  position: absolute;
+  bottom: 3px;
+  width: 7px;
+  height: 7px;
+  background: #ffdb96;
+  transform: translateX(-50%) rotate(45deg);
+  pointer-events: none;
+}
+.column.end .inside > label > .row,
+.column.end label > .row {
+  text-transform: capitalize;
+}
+.column.end .inside label > .row > span {
+  font-variant-numeric: tabular-nums;
+  background: var(--panel2);
+  color: var(--text);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+@media (min-width: 1250px) {
+  .column.end {
+    width: 290px;
+  }
+  .column:not(.end) {
+    width: 254px;
+  }
+}

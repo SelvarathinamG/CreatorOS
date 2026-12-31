@@ -1,3 +1,26 @@
+import {
+  Keyframes,
+  Effects,
+  Strip,
+  renderClip,
+  trimmed,
+  parseSrt,
+  toSrt,
+} from './motion'
+import { pick, download } from './shared'
+import {
+  Download as DownloadIcon,
+  Copy,
+  AudioLines,
+  Camera,
+  Captions,
+  StepBack,
+  StepForward,
+  Magnet,
+  Repeat2,
+  VolumeX,
+  Volume2,
+} from 'lucide-react'
 import React, { useRef, useState, useEffect } from 'react'
 import {
   Assets,
@@ -90,49 +113,7 @@ function frame(
     (a, b) => a.track - b.track || a.start - b.start,
   )) {
     if (time < c.start || time >= end(c) || c.type === 'audio') continue
-    ctx.save()
-    ctx.globalAlpha = envelope(time - c.start, c.len, c.transition)
-    const x = (c.x * w) / 100,
-      y = (c.y * h) / 100
-    if (c.type === 'text') {
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.font = 'bold ' + (c.size * h) / 100 + 'px Inter'
-      ctx.fillStyle = c.color
-      ctx.shadowColor = '#0008'
-      ctx.shadowBlur = 10
-      ctx.fillText(c.text, x, y, w * 0.97)
-    } else {
-      const el = els.get(c.id)
-      if (el) {
-        const iw = el.videoWidth || el.naturalWidth,
-          ih = el.videoHeight || el.naturalHeight
-        if (iw && ih && (c.type !== 'video' || el.readyState >= 2)) {
-          const ratio =
-            ((c.fit === 'Cover' ? Math.max : Math.min)(w / iw, h / ih) *
-              c.zoom) /
-            100
-          ctx.filter =
-            'brightness(' +
-            c.brightness +
-            '%) contrast(' +
-            c.contrast +
-            '%) saturate(' +
-            c.saturate +
-            '%) blur(' +
-            c.blur +
-            'px)'
-          ctx.drawImage(
-            el,
-            x - (iw * ratio) / 2,
-            y - (ih * ratio) / 2,
-            iw * ratio,
-            ih * ratio,
-          )
-        }
-      }
-    }
-    ctx.restore()
+    renderClip(ctx, c, els.get(c.id), time - c.start, w, h)
   }
 }
 async function renderMovie(
@@ -142,7 +123,7 @@ async function renderMovie(
   abort: any,
 ) {
   const { w, h, clips } = v,
-    fps = 24
+    fps = [24, 25, 30, 50, 60].includes(v.fps) ? v.fps : 24
   if (duration > 600)
     throw Error('Split projects longer than 10 minutes before rendering.')
   const canvas = document.createElement('canvas')
@@ -202,7 +183,10 @@ async function renderMovie(
       format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
       target,
     })
-  const video = new CanvasSource(canvas, { codec, bitrate: 5e6 })
+  const video = new CanvasSource(canvas, {
+    codec,
+    bitrate: clamp(v.rate || 5, 1, 32) * 1e6,
+  })
   output.addVideoTrack(video, { frameRate: fps })
   let audio
   if (mix) {
@@ -264,7 +248,11 @@ export function VideoStudio({
     [t, seek] = useState(0),
     [play, playing] = useState(false),
     [modal, show] = useState(false),
-    [zoom, setZoom] = useState(54)
+    [zoom, setZoom] = useState(62),
+    [tab, setTab] = useState('Clip'),
+    [loop, setLoop] = useState(false),
+    [snap, setSnap] = useState(true)
+  const fps = v.fps || 24
   const canvas = useRef<HTMLCanvasElement>(null),
     els = useRef(new Map()),
     abort = useRef(false)
@@ -287,6 +275,7 @@ export function VideoStudio({
     }
     change([...ls, item])
     setSel(item.id)
+    setTab('Clip')
     seek(start)
   }
   const jump = (n: number) => {
@@ -327,13 +316,16 @@ export function VideoStudio({
   useEffect(() => () => els.current.forEach((el) => el.pause?.()), [])
   useEffect(() => {
     if (!play) return
-    const base = performance.now() - t * 1000
+    let base = performance.now() - t * 1000
     let id = 0
     const tick = () => {
       const next = (performance.now() - base) / 1000
       if (next >= duration) {
         seek(0)
-        playing(false)
+        if (loop) {
+          base = performance.now()
+          id = requestAnimationFrame(tick)
+        } else playing(false)
       } else {
         seek(next)
         id = requestAnimationFrame(tick)
@@ -341,7 +333,7 @@ export function VideoStudio({
     }
     tick()
     return () => cancelAnimationFrame(id)
-  }, [play, duration])
+  }, [play, duration, loop])
   commands.current.export = () => {
     if (!duration) return toast('Add clips first')
     show(true)
@@ -383,18 +375,135 @@ export function VideoStudio({
   function split() {
     if (!c || t <= c.start + 0.03 || t >= end(c) - 0.03)
       return toast('Move the playhead inside the selected clip')
-    const next = {
-      ...c,
-      id: uid(),
-      offset: c.offset + (t - c.start) * c.speed,
-      len: end(c) - t,
-      start: t,
-    }
+    const next = { ...trimmed(c, t - c.start, c.len), id: uid() }
     change([
-      ...ls.map((x: any) => (x === c ? { ...x, len: t - c.start } : x)),
+      ...ls.map((x: any) => (x === c ? trimmed(c, 0, t - c.start) : x)),
       next,
     ])
     setSel(next.id)
+  }
+  const duplicate = () => {
+    const next = { ...c, id: uid(), start: end(c) }
+    change([
+      ...ls.map((x: any) =>
+        x.track === c.track && x.start >= end(c)
+          ? { ...x, start: x.start + c.len }
+          : x,
+      ),
+      next,
+    ])
+    setSel(next.id)
+    playing(false)
+    seek(next.start)
+  }
+  const snapshot = () =>
+    canvas.current?.toBlob(
+      (blob) => blob && publish(blob, p.name + '-' + t.toFixed(2) + '.png'),
+    )
+  const subs = () =>
+    pick('.srt', async (f: File) => {
+      const rows = parseSrt(await f.text())
+      if (!rows.length)
+        return toast('No valid subtitles in the first ten minutes.')
+      change([...ls, ...rows])
+      setSel(rows[0].id)
+      setTab('Clip')
+      seek(rows[0].start)
+      playing(false)
+    })
+  useEffect(() => {
+    function hotkey(e: KeyboardEvent) {
+      if (
+        modal ||
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(
+          (e.target as HTMLElement).tagName,
+        )
+      )
+        return
+      if (e.code === 'Space') {
+        e.preventDefault()
+        playing(!play)
+      }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault()
+        jump(t + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 1 : 1 / fps))
+      }
+      if (e.key.toLowerCase() === 's' && !e.metaKey && !e.ctrlKey) split()
+      if (e.key === 'Delete' && c) {
+        change(ls.filter((a: any) => a !== c))
+        jump(0)
+      }
+    }
+    window.addEventListener('keydown', hotkey)
+    return () => window.removeEventListener('keydown', hotkey)
+  })
+  function manipulate(e: any, a: any) {
+    e.stopPropagation()
+    setSel(a.id)
+    playing(false)
+    if (a.type === 'audio') setTab('Clip')
+    const target = e.currentTarget,
+      origin = e.clientX,
+      edge = e.target.dataset.edge
+    const rect = target.getBoundingClientRect(),
+      pos =
+        a.start +
+        clamp((origin - rect.left) / zoom, 0, Math.max(0, a.len - 0.001))
+    if (!edge) seek(pos)
+    target.setPointerCapture(e.pointerId)
+    const anchors = [
+      0,
+      t,
+      ...ls.filter((x: any) => x !== a).flatMap((x: any) => [x.start, end(x)]),
+    ]
+    const align = (at: number) =>
+      snap
+        ? (anchors.find((v: number) => Math.abs(at - v) * zoom < 6) ?? at)
+        : at
+    const adjust = (ev: PointerEvent) => {
+      let delta = (ev.clientX - origin) / zoom
+      if (Math.abs(delta) * zoom < 2) return a
+      if (edge === 'left') {
+        const from = clamp(
+          align(a.start + delta) - a.start,
+          Math.max(-a.start, a.source ? -a.offset / a.speed : -a.start),
+          a.len - 0.04,
+        )
+        return trimmed(a, from, a.len)
+      }
+      if (edge === 'right') {
+        const len = clamp(
+          align(end(a) + delta) - a.start,
+          0.04,
+          a.source ? (a.source - a.offset) / a.speed : 600,
+        )
+        return trimmed(a, 0, len)
+      }
+      const start = a.start + delta
+      return {
+        ...a,
+        start: Math.max(
+          0,
+          align(start) === start ? align(start + a.len) - a.len : align(start),
+        ),
+      }
+    }
+    target.onpointermove = (ev: PointerEvent) => {
+      const next = adjust(ev)
+      target.style.left = next.start * zoom + 'px'
+      target.style.width = Math.max(4, next.len * zoom) + 'px'
+    }
+    const finish = (ev: PointerEvent) => {
+      const next = ev.type === 'pointercancel' ? a : adjust(ev)
+      target.style.left = next.start * zoom + 'px'
+      target.style.width = Math.max(4, next.len * zoom) + 'px'
+      if (next !== a) {
+        change(ls.map((x: any) => (x === a ? next : x)))
+        seek(next.start + Math.min(0.05, next.len / 2))
+      }
+      target.onpointermove = target.onpointerup = target.onpointercancel = null
+    }
+    target.onpointerup = target.onpointercancel = finish
   }
   const join = () => {
     const sorted = ls
@@ -444,8 +553,20 @@ export function VideoStudio({
                 const a = clip('', 'text', t, 3, 2)
                 change([...ls, a])
                 setSel(a.id)
+                setTab('Clip')
               }}
             />
+            <div className="tools" style={{ marginTop: 10 }}>
+              <Btn icon={Captions} text="Import SRT" onClick={subs} />
+              <Btn
+                icon={DownloadIcon}
+                title="Save SRT"
+                disabled={!ls.some((item: any) => item.type === 'text')}
+                onClick={() =>
+                  download(p.name + '.srt', toSrt(ls), 'text/plain')
+                }
+              />
+            </div>
             <p className="hint">
               Click media to append it. Select a clip and change its track to
               overlay it.
@@ -493,6 +614,28 @@ export function VideoStudio({
               title={play ? 'Pause' : 'Play'}
               onClick={() => playing(!play)}
             />
+            <Btn
+              title="Previous frame"
+              icon={StepBack}
+              onClick={() => jump(t - 1 / fps)}
+            />
+            <Btn
+              title="Next frame"
+              icon={StepForward}
+              onClick={() => jump(t + 1 / fps)}
+            />
+            <Btn
+              title="Loop"
+              icon={Repeat2}
+              className={loop ? 'active' : ''}
+              onClick={() => setLoop(!loop)}
+            />
+            <Btn
+              title="Export current frame"
+              icon={Camera}
+              disabled={!duration}
+              onClick={snapshot}
+            />
             {t.toFixed(2)} / {duration.toFixed(2)}s<div className="spacer" />
             {busy && (
               <button onClick={() => (abort.current = true)}>
@@ -507,132 +650,186 @@ export function VideoStudio({
             <h3>Clip properties</h3>
             {c ? (
               <>
-                <div className="tools">
-                  <Btn
-                    title="Move earlier"
-                    icon={ArrowLeft}
-                    onClick={() => reorder(-1)}
-                  />
-                  <Btn
-                    title="Move later"
-                    icon={ArrowRight}
-                    onClick={() => reorder(1)}
-                  />
-                  <Btn
-                    title="Delete clip"
-                    icon={Trash2}
-                    onClick={() => {
-                      change(ls.filter((x: any) => x !== c))
-                      seek(0)
-                    }}
-                  />
-                </div>
-                <label>Track</label>
-                <select
-                  value={c.track}
-                  onChange={(e) => edit({ track: +e.target.value })}
-                >
-                  {['Main', 'Overlay', 'Titles', 'Audio'].map((n, i) => (
-                    <option key={i} value={i}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-                <div className="twocol">
-                  <Field
-                    type="number"
-                    step=".1"
-                    name="Start (s)"
-                    value={c.start}
-                    onChange={(start: number) =>
-                      edit({ start: clamp(start, 0, 600) })
-                    }
-                  />
-                  <Field
-                    type="number"
-                    step=".1"
-                    name="Length (s)"
-                    value={+c.len.toFixed(3)}
-                    onChange={(len: number) =>
-                      edit({
-                        len: clamp(
-                          len,
-                          0.04,
-                          c.source ? (c.source - c.offset) / c.speed : 600,
-                        ),
-                      })
-                    }
-                  />
-                </div>
-                {c.source && (
-                  <>
-                    <Range
-                      name="Trim in (s)"
-                      value={c.offset}
-                      step={0.01}
-                      max={c.source - 0.04}
-                      onChange={(offset: number) =>
-                        edit({
-                          offset,
-                          len: clamp(
-                            c.len + (c.offset - offset) / c.speed,
-                            0.04,
-                            (c.source - offset) / c.speed,
-                          ),
-                        })
-                      }
-                    />
-                    <Range
-                      name="Speed"
-                      value={c.speed}
-                      min={0.25}
-                      step={0.25}
-                      max={4}
-                      onChange={(speed: number) =>
-                        edit({ speed, len: (c.len * c.speed) / speed })
-                      }
-                    />
-                    {prop('Volume', 'volume', 0, 1, 0.01)}
-                    {prop('Audio fade (s)', 'fade', 0, 5, 0.1)}
-                  </>
-                )}
-                {c.type === 'text' && (
-                  <>
-                    <Field
-                      name="Subtitle"
-                      value={c.text}
-                      onChange={(text: string) => edit({ text })}
-                    />
-                    <Field
-                      name="Color"
-                      type="color"
-                      value={c.color}
-                      onChange={(color: string) => edit({ color })}
-                    />
-                    {prop('Text size', 'size', 2, 60)}
-                  </>
-                )}
-                {c.type !== 'audio' && (
-                  <>
-                    {prop('Fade transition (s)', 'transition', 0, 4, 0.1)}
-                    {prop('Horizontal', 'x', 0, 100)}
-                    {prop('Vertical', 'y', 0, 100)}
-                  </>
-                )}
-                {['image', 'video'].includes(c.type) && (
-                  <>
-                    <select
-                      value={c.fit}
-                      onChange={(e) => edit({ fit: e.target.value })}
+                <div className="modes">
+                  {(c.type === 'audio'
+                    ? ['Clip']
+                    : ['Clip', 'Motion', 'Effects']
+                  ).map((x) => (
+                    <button
+                      key={x}
+                      className={x === tab ? 'active' : ''}
+                      onClick={() => setTab(x)}
                     >
-                      <option>Cover</option>
-                      <option>Contain</option>
+                      {x}
+                    </button>
+                  ))}
+                </div>
+                {tab === 'Motion' && c.type !== 'audio' ? (
+                  <Keyframes c={c} time={t} jump={jump} edit={edit} />
+                ) : tab === 'Effects' && c.type !== 'audio' ? (
+                  <Effects c={c} edit={edit} />
+                ) : (
+                  <>
+                    <div className="tools">
+                      <Btn
+                        title="Move earlier"
+                        icon={ArrowLeft}
+                        onClick={() => reorder(-1)}
+                      />
+                      <Btn
+                        title="Move later"
+                        icon={ArrowRight}
+                        onClick={() => reorder(1)}
+                      />
+                      <Btn
+                        title="Delete clip"
+                        icon={Trash2}
+                        onClick={() => {
+                          change(ls.filter((x: any) => x !== c))
+                          seek(0)
+                        }}
+                      />
+                    </div>
+                    {c.source && (
+                      <div className="tools">
+                        <Btn
+                          icon={c.volume ? VolumeX : Volume2}
+                          text={c.volume ? 'Mute' : 'Unmute'}
+                          onClick={() => edit({ volume: c.volume ? 0 : 1 })}
+                        />
+                        {c.type === 'video' && (
+                          <Btn
+                            icon={AudioLines}
+                            text="Detach audio"
+                            onClick={() => {
+                              const next = {
+                                ...c,
+                                id: uid(),
+                                type: 'audio',
+                                volume: c.volume || 1,
+                                track: 3,
+                              }
+                              change([
+                                ...ls.map((v: any) =>
+                                  v === c ? { ...c, volume: 0 } : v,
+                                ),
+                                next,
+                              ])
+                              setSel(next.id)
+                            }}
+                          />
+                        )}
+                      </div>
+                    )}
+                    <label>Track</label>
+                    <select
+                      value={c.track}
+                      onChange={(e) => edit({ track: +e.target.value })}
+                    >
+                      {['Main', 'Overlay', 'Titles', 'Audio'].map((n, i) => (
+                        <option key={i} value={i}>
+                          {n}
+                        </option>
+                      ))}
                     </select>
-                    {prop('Crop / scale', 'zoom', 10, 300)}
-                    {prop('Brightness', 'brightness', 0, 200)}
-                    {prop('Contrast', 'contrast', 0, 200)}
-                    {prop('Saturation', 'saturate', 0, 200)}
-                    {prop('Blur', 'blur', 0, 16)}
+                    <div className="twocol">
+                      <Field
+                        type="number"
+                        step=".1"
+                        name="Start (s)"
+                        value={c.start}
+                        onChange={(start: number) =>
+                          edit({ start: clamp(start, 0, 600) })
+                        }
+                      />
+                      <Field
+                        type="number"
+                        step=".1"
+                        name="Length (s)"
+                        value={+c.len.toFixed(3)}
+                        onChange={(len: number) =>
+                          edit({
+                            len: clamp(
+                              len,
+                              0.04,
+                              c.source ? (c.source - c.offset) / c.speed : 600,
+                            ),
+                          })
+                        }
+                      />
+                    </div>
+                    {c.source && (
+                      <>
+                        <Range
+                          name="Trim in (s)"
+                          value={c.offset}
+                          step={0.01}
+                          max={c.source - 0.04}
+                          onChange={(offset: number) =>
+                            edit({
+                              offset,
+                              len: clamp(
+                                c.len + (c.offset - offset) / c.speed,
+                                0.04,
+                                (c.source - offset) / c.speed,
+                              ),
+                            })
+                          }
+                        />
+                        <Range
+                          name="Speed"
+                          value={c.speed}
+                          min={0.25}
+                          step={0.25}
+                          max={4}
+                          onChange={(speed: number) =>
+                            edit({ speed, len: (c.len * c.speed) / speed })
+                          }
+                        />
+                        {prop('Volume', 'volume', 0, 1, 0.01)}
+                        {prop('Audio fade (s)', 'fade', 0, 5, 0.1)}
+                      </>
+                    )}
+                    {c.type === 'text' && (
+                      <>
+                        <Field
+                          name="Subtitle"
+                          value={c.text}
+                          onChange={(text: string) => edit({ text })}
+                        />
+                        <Field
+                          name="Color"
+                          type="color"
+                          value={c.color}
+                          onChange={(color: string) => edit({ color })}
+                        />
+                        {prop('Text size', 'size', 2, 60)}
+                      </>
+                    )}
+                    {c.type !== 'audio' && (
+                      <Btn
+                        className="wide outline"
+                        text="Animate & transition"
+                        onClick={() => setTab('Motion')}
+                      />
+                    )}
+                    {['image', 'video'].includes(c.type) && (
+                      <>
+                        <select
+                          value={c.fit}
+                          onChange={(e) => edit({ fit: e.target.value })}
+                        >
+                          <option>Cover</option>
+                          <option>Contain</option>
+                        </select>
+                        {!c.keys?.length &&
+                          prop('Crop / scale', 'zoom', 5, 400)}
+                        {prop('Brightness', 'brightness', 0, 200)}
+                        {prop('Contrast', 'contrast', 0, 200)}
+                        {prop('Saturation', 'saturate', 0, 200)}
+                        {prop('Blur', 'blur', 0, 16)}
+                      </>
+                    )}
                   </>
                 )}
               </>
@@ -645,6 +842,13 @@ export function VideoStudio({
       <div className="timeline">
         <div className="tabs">
           <Btn text="Split" icon={Scissors} onClick={split} />
+          <Btn disabled={!c} text="Duplicate" icon={Copy} onClick={duplicate} />
+          <Btn
+            className={snap ? 'active' : ''}
+            title="Timeline snapping"
+            icon={Magnet}
+            onClick={() => setSnap(!snap)}
+          />
           <Btn disabled={!c} text="Join track" icon={Merge} onClick={join} />
           <div className="spacer" />
           Zoom
@@ -690,6 +894,15 @@ export function VideoStudio({
                 </small>
               ),
             )}
+            {['Main', 'Overlay', 'Titles', 'Audio'].map((label, i) => (
+              <span
+                className="trackLabel"
+                style={{ top: 27 + i * 36 }}
+                key={label}
+              >
+                {label}
+              </span>
+            ))}
             {ls.map((a: any) => (
               <button
                 key={a.id}
@@ -702,36 +915,28 @@ export function VideoStudio({
                   ],
                   outline: sel === a.id ? '1px solid #c2adff' : '',
                 }}
-                onPointerDown={(e) => {
-                  e.stopPropagation()
-                  setSel(a.id)
-                  jump(a.start + Math.min(a.len / 2, 0.15))
-                  const pos = e.clientX
-                  e.currentTarget.setPointerCapture(e.pointerId)
-                  e.currentTarget.onpointerup = (ev) => {
-                    if (Math.abs(ev.clientX - pos) > 3)
-                      change(
-                        ls.map((b: any) =>
-                          b === a
-                            ? {
-                                ...b,
-                                start: Math.max(
-                                  0,
-                                  +(
-                                    a.start +
-                                    (ev.clientX - pos) / zoom
-                                  ).toFixed(2),
-                                ),
-                              }
-                            : b,
-                        ),
-                      )
-                  }
-                }}
+                onPointerDown={(e) => manipulate(e, a)}
               >
-                {a.type === 'text'
-                  ? a.text
-                  : [...stock, ...p.assets].find((z) => z.id === a.asset)?.name}
+                {a.type !== 'text' && <Strip c={a} />}
+                {a.len * zoom > 26 && (
+                  <>
+                    <span className="trim start" data-edge="left" />
+                    <span className="trim finish" data-edge="right" />
+                  </>
+                )}
+                {a.keys?.map((k: any) => (
+                  <span
+                    className="keymark"
+                    key={k.at}
+                    style={{ left: 100 * k.at + '%' }}
+                  />
+                ))}
+                <span className="clipname">
+                  {a.type === 'text'
+                    ? a.text
+                    : [...stock, ...p.assets].find((z) => z.id === a.asset)
+                        ?.name}
+                </span>
               </button>
             ))}
             <div className="playhead" style={{ left: t * zoom }} />
@@ -740,7 +945,31 @@ export function VideoStudio({
       </div>
       {modal && (
         <Modal title="MP4 export" close={() => show(false)}>
-          <p>24 fps · {duration.toFixed(2)} seconds · Local rendering</p>
+          <label>
+            Frame rate
+            <select
+              aria-label="Frame rate"
+              className="wide"
+              value={fps}
+              onChange={(e) => patch({ fps: +e.target.value })}
+            >
+              {[24, 25, 30, 50, 60].map((f) => (
+                <option value={f} key={f}>
+                  {f} fps
+                </option>
+              ))}
+            </select>
+          </label>
+          <Range
+            name="Video bitrate (Mbps)"
+            min={1}
+            max={32}
+            value={v.rate || 5}
+            onChange={(rate: number) => patch({ rate })}
+          />
+          <p>
+            {fps} fps · {duration.toFixed(2)} seconds · Local rendering
+          </p>
           <form
             onSubmit={(e) => {
               e.preventDefault()
